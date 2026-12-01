@@ -46,10 +46,13 @@ export default function PenghapusanFormPage({ user }) {
   const [toastMessage, setToastMessage] = useState(null);
   const [isMasterAssetModalOpen, setIsMasterAssetModalOpen] = useState(false);
 
-  // Parent DSP-01 & Revision states
+  // Parent DSP-01 & Multi-Permohonan Merging states
   const [parentId, setParentId] = useState(null);
+  const [parentIds, setParentIds] = useState([]);
   const [parentDocInfo, setParentDocInfo] = useState(null);
+  const [parentDocsList, setParentDocsList] = useState([]);
   const [isDsp01PullOpen, setIsDsp01PullOpen] = useState(false);
+  const [pullSourceType, setPullSourceType] = useState('dsp01');
   const [docStatus, setDocStatus] = useState('draft');
   const [revisionData, setRevisionData] = useState(null);
   const [catatanRevisi, setCatatanRevisi] = useState('');
@@ -286,10 +289,98 @@ export default function PenghapusanFormPage({ user }) {
     loadDoc();
   }, [id, isEditMode, isRevisiPath]);
 
-  // Tarik dari Dokumen DSP-01 (Approved)
-  const handleSelectDsp01Prefill = ({ parentId: pId, parentDoc, headerData, items: pulledItems }) => {
+  // Auto-load preselected approved permohonan (from Tab 1 checkboxes or URL query ?merge_ids=1,2)
+  useEffect(() => {
+    if (isEditMode) return;
+    const stateMergeDocs = location.state?.mergedDocs;
+    const searchParams = new URLSearchParams(location.search);
+    const mergeIdsParam = searchParams.get('merge_ids');
+
+    if (Array.isArray(stateMergeDocs) && stateMergeDocs.length > 0) {
+      const ids = stateMergeDocs.map((d) => d.id);
+      const refNums = stateMergeDocs.map((d) => d.number || `FR-PH-${d.id}`).join(', ');
+      const allItems = stateMergeDocs.flatMap((d) => {
+        const raw = d.items || d.data?.items || [];
+        if (raw.length > 0) return raw;
+        return [
+          {
+            nama_barang: d.category_label || d.nama_barang || 'Aset TI Terkait',
+            jumlah: d.total_items || 1,
+            serial_nomor: d.serial_nomor || '-',
+            no_inventaris: d.inventory_code || '-',
+            lokasi_aset: d.lokasi || formData.lokasi,
+            keterangan: `Dihapuskan sesuai Permohonan ${d.number || d.id}`,
+          },
+        ];
+      });
+      handleSelectDsp01Prefill({
+        parentId: ids[0],
+        parentIds: ids,
+        parentDoc: {
+          id: ids[0],
+          number: refNums,
+          nama_pemohon: Array.from(new Set(stateMergeDocs.map((d) => d.nama_pelaksana || d.requester_name).filter(Boolean))).join(', '),
+          unit_kerja: Array.from(new Set(stateMergeDocs.map((d) => d.lokasi || d.requester_unit).filter(Boolean))).join(', '),
+        },
+        parentDocs: stateMergeDocs.map((d) => ({
+          id: d.id,
+          number: d.number,
+          nama_pemohon: d.nama_pelaksana || d.requester_name,
+          unit_kerja: d.lokasi || d.requester_unit,
+        })),
+        headerData: {
+          nomor_referensi: refNums,
+          lokasi: stateMergeDocs[0]?.lokasi || formData.lokasi,
+          status_kondisi: stateMergeDocs[0]?.status_kondisi || 'Dimusnahkan',
+        },
+        items: allItems,
+      });
+    } else if (mergeIdsParam) {
+      const ids = mergeIdsParam.split(',').map((s) => s.trim()).filter(Boolean);
+      if (ids.length > 0) {
+        Promise.all(ids.map((docId) => api.getDocument(docId).catch(() => null))).then((results) => {
+          const validDocs = results.map((r) => r?.document || r?.data || r).filter((d) => d && d.id);
+          if (validDocs.length > 0) {
+            const refNums = validDocs.map((d) => d.number || `DOC-${d.id}`).join(', ');
+            const allItems = validDocs.flatMap((d) => d.items || d.data?.items || []);
+            handleSelectDsp01Prefill({
+              parentId: validDocs[0].id,
+              parentIds: validDocs.map((d) => d.id),
+              parentDoc: {
+                id: validDocs[0].id,
+                number: refNums,
+                nama_pemohon: validDocs.map((d) => d.data?.nama_pelaksana || d.requester?.name).filter(Boolean).join(', '),
+              },
+              parentDocs: validDocs.map((d) => ({
+                id: d.id,
+                number: d.number || `DOC-${d.id}`,
+                nama_pemohon: d.data?.nama_pelaksana || d.requester?.name || '-',
+              })),
+              headerData: {
+                nomor_referensi: refNums,
+                lokasi: validDocs[0]?.data?.lokasi || formData.lokasi,
+              },
+              items: allItems,
+            });
+          }
+        });
+      }
+    }
+  }, [isEditMode, location.state, location.search]);
+
+  // Tarik & Gabungkan dari Dokumen Permohonan (DSP-01 / DSP-02 / DSP-03)
+  const handleSelectDsp01Prefill = ({
+    parentId: pId,
+    parentIds: pIds,
+    parentDoc,
+    parentDocs,
+    headerData,
+    items: pulledItems,
+  }) => {
     setParentId(pId);
+    setParentIds(Array.isArray(pIds) && pIds.length > 0 ? pIds : pId ? [pId] : []);
     setParentDocInfo(parentDoc);
+    setParentDocsList(Array.isArray(parentDocs) && parentDocs.length > 0 ? parentDocs : parentDoc ? [parentDoc] : []);
 
     const importedLokasi =
       headerData?.lokasi ||
@@ -313,12 +404,23 @@ export default function PenghapusanFormPage({ user }) {
           serial_nomor: it.serial_nomor || it.sn || '-',
           no_inventaris: it.no_inventaris || it.id_aset || '-',
           lokasi_aset: it.lokasi_aset || importedLokasi || '-',
-          keterangan: it.keterangan || it.alasan_pemusnahan || it.alasan || 'Penghapusan aset sesuai persetujuan DSP-01',
+          keterangan:
+            it.keterangan ||
+            it.alasan_pemusnahan ||
+            it.alasan ||
+            (it.source_doc_number
+              ? `Penghapusan aset sesuai Permohonan ${it.source_doc_number}`
+              : 'Penghapusan aset sesuai persetujuan permohonan'),
         }))
       );
     }
 
-    showToast(`Data berhasil ditarik dari Dokumen DSP-01 (${parentDoc?.number || pId})`);
+    const countMerged = Array.isArray(pIds) ? pIds.length : 1;
+    showToast(
+      countMerged > 1
+        ? `Berhasil menggabungkan ${countMerged} permohonan disetujui (${parentDoc?.number}) ke dalam 1 Berita Acara Penghapusan!`
+        : `Data berhasil ditarik dari Dokumen (${parentDoc?.number || pId})`
+    );
   };
 
   const handleImportPreviewData = (importedData, importedItems) => {
@@ -462,9 +564,13 @@ export default function PenghapusanFormPage({ user }) {
       type: 'dsp03',
       submit: isSubmit,
       ...(parentId ? { parent_id: Number(parentId), dsp01_id: Number(parentId) } : {}),
+      ...(parentIds.length > 0 ? { parent_ids: parentIds.map(Number) } : {}),
       approver_id: verifikator1 ? Number(verifikator1) : null,
       data: {
         ...(parentId ? { parent_id: Number(parentId), dsp01_id: Number(parentId) } : {}),
+        ...(parentIds.length > 0 ? { merged_parent_ids: parentIds.map(Number) } : {}),
+        ...(parentDocsList.length > 0 ? { merged_references: parentDocsList.map(d => d.number) } : {}),
+        is_berita_acara: Boolean(parentIds.length > 0 || parentId || location.search.includes('mode=ba')),
         nomor_referensi: formData.nomor_referensi || 'FR-PH/REF/001',
         tanggal: formData.tanggal,
         lokasi: formData.lokasi,
@@ -744,24 +850,19 @@ export default function PenghapusanFormPage({ user }) {
           />
           <button
             type="button"
-            onClick={() => setIsDsp01PullOpen(true)}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 bg-orange-50 hover:bg-orange-100 text-[#f05a22] rounded-xl text-xs font-bold border border-orange-200 transition-colors"
+            onClick={() => {
+              setPullSourceType('dsp02');
+              setIsDsp01PullOpen(true);
+            }}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 bg-orange-50 hover:bg-orange-100 text-[#f05a22] rounded-xl text-xs font-bold border border-orange-200 transition-colors cursor-pointer"
           >
             <Layers className="w-4 h-4 text-[#f05a22]" />
-            <span>Tarik dari Dokumen DSP-01</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleOpenImportDsp02}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-bold border border-blue-200 transition-colors"
-          >
-            <Sparkles className="w-4 h-4 text-blue-600" />
-            <span>Impor dari DSP-02</span>
+            <span>Tarik &amp; Gabungkan dari Berita Acara Pemusnahan (DSP-02 Approved)</span>
           </button>
           <button
             type="button"
             onClick={handlePreviewPdf}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 bg-[#0b2046] hover:bg-[#142e5d] text-white rounded-xl text-xs font-bold transition-colors shadow-xs"
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 bg-[#0b2046] hover:bg-[#142e5d] text-white rounded-xl text-xs font-bold transition-colors shadow-xs cursor-pointer"
           >
             <Eye className="w-4 h-4 text-emerald-400" />
             <span>Pratinjau PDF</span>
@@ -769,28 +870,44 @@ export default function PenghapusanFormPage({ user }) {
         </div>
       </div>
 
-      {/* Parent DSP-01 Badge */}
-      {(parentId || parentDocInfo) && (
+      {/* Parent DSP-02 / Multi-Berita Acara Pemusnahan Merged Badge */}
+      {(parentId || parentDocInfo || parentDocsList.length > 0) && (
         <div className="p-3.5 bg-blue-50/90 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded bg-[#0b2046] text-white text-[10px] font-bold uppercase">
-              Terhubung ke DSP-01
+              {parentDocsList.length > 1
+                ? `Gabungan ${parentDocsList.length} Berita Acara Pemusnahan (DSP-02)`
+                : 'Terhubung ke Berita Acara Pemusnahan (DSP-02)'}
             </span>
-            <span className="font-mono font-bold text-[#0b2046]">
-              {parentDocInfo?.number || formData.nomor_referensi}
-            </span>
+            {parentDocsList.length > 1 ? (
+              parentDocsList.map((pDoc, i) => (
+                <span
+                  key={pDoc.id || i}
+                  className="px-2 py-0.5 bg-white border border-blue-200 rounded font-mono font-bold text-[#0b2046] text-[11px]"
+                >
+                  {pDoc.number}
+                </span>
+              ))
+            ) : (
+              <span className="font-mono font-bold text-[#0b2046]">
+                {parentDocInfo?.number || formData.nomor_referensi}
+              </span>
+            )}
             {parentDocInfo?.nama_pemohon && (
               <span className="text-slate-600">
-                • Pemohon: <strong>{parentDocInfo.nama_pemohon}</strong>
+                • Pelaksana: <strong>{parentDocInfo.nama_pemohon}</strong>
               </span>
             )}
           </div>
           <button
             type="button"
-            onClick={() => setIsDsp01PullOpen(true)}
-            className="text-[11px] font-bold text-blue-700 hover:underline"
+            onClick={() => {
+              setPullSourceType('dsp02');
+              setIsDsp01PullOpen(true);
+            }}
+            className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
           >
-            Ganti Referensi DSP-01
+            + Tambah / Ganti Berita Acara DSP-02
           </button>
         </div>
       )}
@@ -1479,12 +1596,15 @@ export default function PenghapusanFormPage({ user }) {
         </div>
       )}
 
-      {/* MODAL TARIK DARI DOKUMEN DSP-01 (APPROVED) */}
+      {/* MODAL TARIK & GABUNGKAN DARI BERITA ACARA PEMUSNAHAN DSP-02 (APPROVED) */}
       <Dsp01PullModal
         isOpen={isDsp01PullOpen}
         onClose={() => setIsDsp01PullOpen(false)}
         targetType="dsp03"
+        sourceType="dsp02"
         onSelectPrefill={handleSelectDsp01Prefill}
+        customTitle="Tarik & Gabungkan dari Berita Acara Pemusnahan (DSP-02 Approved)"
+        customSubtitle="Sesuai urutan tahapan proses, Penghapusan Aset (DSP-03) hanya menarik data dari Berita Acara Pemusnahan (DSP-02) yang telah disetujui penuh (tidak melompati tahapan ke DSP-01)."
       />
 
       {/* MODAL IMPORT DSP-02 */}

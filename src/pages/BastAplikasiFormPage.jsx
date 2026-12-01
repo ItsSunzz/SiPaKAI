@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import {
   Search,
   KeyRound,
@@ -28,12 +28,14 @@ import {
   Save,
   Check,
   Clock,
-  Printer
+  Printer,
+  Layers
 } from 'lucide-react';
 import { api } from '../services/api';
 import KaiLogo from '../components/KaiLogo';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentImportActions from '../components/DocumentImportActions';
+import Dsp01PullModal from '../components/Dsp01PullModal';
 
 // Preset aplikasi KAI untuk percepat input
 const KAI_APP_PRESETS = [
@@ -50,7 +52,13 @@ const KAI_APP_PRESETS = [
 export default function BastAplikasiFormPage({ user }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const isEditMode = Boolean(id);
+
+  // Multi-Permohonan Merging states
+  const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
+  const [mergedParentIds, setMergedParentIds] = useState([]);
+  const [mergedParentDocs, setMergedParentDocs] = useState([]);
   // --- Master Pegawai & NIPP Auto-Suggest ---
   const [apiUsers, setApiUsers] = useState([]);
   const [isSearchNippModalOpen, setIsSearchNippModalOpen] = useState(false);
@@ -205,6 +213,109 @@ export default function BastAplikasiFormPage({ user }) {
       }));
     }
   }, [user, id]);
+
+  // Auto-load preselected approved permohonan (from Tab 1 checkboxes or URL query ?merge_ids=1,2)
+  useEffect(() => {
+    if (isEditMode) return;
+    const stateMergeDocs = location.state?.mergedDocs;
+    const searchParams = new URLSearchParams(location.search);
+    const mergeIdsParam = searchParams.get('merge_ids');
+
+    if (Array.isArray(stateMergeDocs) && stateMergeDocs.length > 0) {
+      const ids = stateMergeDocs.map((d) => d.id);
+      const refNums = stateMergeDocs.map((d) => d.number || `HO02-${d.id}`).join(', ');
+      const allAccounts = stateMergeDocs.flatMap((d) => {
+        const raw = d.accounts || d.items || d.data?.accounts || d.data?.items || [];
+        return raw.map((acc) => ({
+          nama_aplikasi: acc.nama_aplikasi || acc.aplikasi || 'Aplikasi KAI',
+          username: acc.username || 'user',
+          password: acc.password || '',
+        }));
+      });
+      handleMergePrefill({
+        parentIds: ids,
+        parentDocs: stateMergeDocs.map((d) => ({
+          id: d.id,
+          number: d.number,
+          nama_pemohon: d.penerima?.nama || d.penyerah?.nama || '-',
+        })),
+        headerData: {
+          ...(stateMergeDocs[0]?.data || {}),
+          no_ref: refNums,
+        },
+        items: allAccounts,
+      });
+    } else if (mergeIdsParam) {
+      const ids = mergeIdsParam.split(',').map((s) => s.trim()).filter(Boolean);
+      if (ids.length > 0) {
+        Promise.all(ids.map((docId) => api.getDocument(docId).catch(() => null))).then((results) => {
+          const validDocs = results.map((r) => r?.document || r?.data || r).filter((d) => d && d.id);
+          if (validDocs.length > 0) {
+            const refNums = validDocs.map((d) => d.number || `HO02-${d.id}`).join(', ');
+            const allAccounts = validDocs.flatMap((d) => d.items || d.data?.accounts || []);
+            handleMergePrefill({
+              parentIds: validDocs.map((d) => d.id),
+              parentDocs: validDocs.map((d) => ({
+                id: d.id,
+                number: d.number || `HO02-${d.id}`,
+                nama_pemohon: d.data?.penerima?.nama || '-',
+              })),
+              headerData: {
+                ...(validDocs[0]?.data || {}),
+                no_ref: refNums,
+              },
+              items: allAccounts,
+            });
+          }
+        });
+      }
+    }
+  }, [isEditMode, location.state, location.search]);
+
+  const handleMergePrefill = ({ parentIds: pIds, parentDocs: pDocs, headerData, items: pulledItems }) => {
+    setMergedParentIds(Array.isArray(pIds) ? pIds : []);
+    setMergedParentDocs(Array.isArray(pDocs) ? pDocs : []);
+
+    if (headerData && typeof headerData === 'object') {
+      setDocMeta((prev) => ({
+        ...prev,
+        no_ref:
+          headerData.nomor_referensi ||
+          headerData.no_ref ||
+          headerData.ref_number ||
+          prev.no_ref,
+        business_area: headerData.business_area || prev.business_area,
+      }));
+      if (headerData.penerima && headerData.penerima.nama) {
+        setPenerima((prev) => ({
+          ...prev,
+          ...headerData.penerima,
+        }));
+      }
+      if (headerData.keperluan) {
+        setKeperluan(headerData.keperluan);
+      }
+    }
+
+    if (Array.isArray(pulledItems) && pulledItems.length > 0) {
+      setAccounts(
+        pulledItems.map((acc, idx) => ({
+          id: Date.now() + idx,
+          nama_aplikasi: acc.nama_aplikasi || acc.aplikasi || acc.nama_aset || 'Aplikasi KAI',
+          username: acc.username || acc.id_aset || 'user.kai',
+          password: acc.password || '',
+          show_password: false,
+        }))
+      );
+    }
+
+    const countMerged = Array.isArray(pIds) ? pIds.length : 1;
+    showToast(
+      countMerged > 1
+        ? `Berhasil menggabungkan ${countMerged} permohonan disetujui ke dalam 1 Berita Acara User Aplikasi!`
+        : 'Data permohonan berhasil ditarik ke formulir BAST User Aplikasi.'
+    );
+  };
 
   useEffect(() => {
     if (!isEditMode || !id) return;
@@ -481,6 +592,7 @@ export default function BastAplikasiFormPage({ user }) {
     try {
       const payload = {
         type: 'ho02',
+        ...(mergedParentIds.length > 0 ? { parent_id: Number(mergedParentIds[0]), parent_ids: mergedParentIds.map(Number) } : {}),
         title: `BAST User Aplikasi - ${penerima.nama}`,
         status: asDraft ? 'draft' : 'pending',
         submit: !asDraft,
@@ -492,6 +604,7 @@ export default function BastAplikasiFormPage({ user }) {
           password: a.password || 'TemporaryPassword123!',
         })),
         data: {
+          ...(mergedParentIds.length > 0 ? { merged_parent_ids: mergedParentIds.map(Number), merged_references: mergedParentDocs.map((d) => d.number), is_berita_acara: true } : {}),
           no_dokumen: docMeta.no_dokumen,
           tanggal_terbit: docMeta.tanggal_terbit,
           versi: docMeta.versi,
@@ -628,6 +741,14 @@ export default function BastAplikasiFormPage({ user }) {
           />
           <button
             type="button"
+            onClick={() => setIsMergeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#EE7623] border border-orange-200 text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+          >
+            <Layers className="w-4 h-4 text-[#EE7623]" />
+            <span>Gabungkan Permohonan (Multi-Select)</span>
+          </button>
+          <button
+            type="button"
             onClick={() => handleOpenPreviewPdf()}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition-colors"
           >
@@ -666,6 +787,34 @@ export default function BastAplikasiFormPage({ user }) {
           </div>
           <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-700 hover:text-rose-950">
             ✕
+          </button>
+        </div>
+      )}
+
+      {/* Multi-Permohonan Merged Badge */}
+      {mergedParentDocs.length > 0 && (
+        <div className="p-3.5 bg-blue-50/90 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-[#003580] text-white text-[10px] font-bold uppercase">
+              {mergedParentDocs.length > 1
+                ? `Gabungan ${mergedParentDocs.length} Permohonan User Aplikasi`
+                : 'Terhubung ke Permohonan User Aplikasi'}
+            </span>
+            {mergedParentDocs.map((pDoc, i) => (
+              <span
+                key={pDoc.id || i}
+                className="px-2 py-0.5 bg-white border border-blue-200 rounded font-mono font-bold text-[#003580] text-[11px]"
+              >
+                {pDoc.number}
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsMergeModalOpen(true)}
+            className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
+          >
+            + Tambah / Ganti Permohonan
           </button>
         </div>
       )}
@@ -1644,6 +1793,16 @@ export default function BastAplikasiFormPage({ user }) {
         </div>
       )}
 
+      {/* MODAL GABUNGKAN BEBERAPA PERMOHONAN BAST USER APLIKASI */}
+      <Dsp01PullModal
+        isOpen={isMergeModalOpen}
+        onClose={() => setIsMergeModalOpen(false)}
+        targetType="ho02"
+        sourceType="ho02"
+        onSelectPrefill={handleMergePrefill}
+        customTitle="Gabungkan Beberapa Permohonan User Aplikasi (HO-02)"
+        customSubtitle="Pilih satu atau beberapa permohonan User Aplikasi yang telah disetujui untuk digabungkan ke dalam satu Berita Acara Serah Terima User Aplikasi."
+      />
     </div>
   );
 }

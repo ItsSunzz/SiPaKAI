@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import {
   Laptop,
   Monitor,
@@ -30,12 +30,15 @@ import {
   Edit3,
   FileEdit,
   Upload,
-  Image
+  Image,
+  Layers,
+  Sparkles
 } from 'lucide-react';
 import { api } from '../services/api';
 import DocumentImportActions from '../components/DocumentImportActions';
 import MasterImportActions from '../components/MasterImportActions';
 import { normalizeMasterAsset, getStatusCiBadge } from '../components/MasterAssetPickerModal';
+import Dsp01PullModal from '../components/Dsp01PullModal';
 // Default master pegawai list (can be extended later)
 const DEFAULT_MASTER_PEGAWAI = [];
 
@@ -53,11 +56,17 @@ const DEFAULT_ITEMS = [
 export default function BastBarangFormPage({ user }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const isEditMode = Boolean(id);
 
   const [isLoadingDoc, setIsLoadingDoc] = useState(isEditMode);
   const [existingDoc, setExistingDoc] = useState(null);
   const [isLockedNonDraft, setIsLockedNonDraft] = useState(false);
+
+  // Multi-Permohonan Merging states
+  const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
+  const [mergedParentIds, setMergedParentIds] = useState([]);
+  const [mergedParentDocs, setMergedParentDocs] = useState([]);
 
 
   // --- 4. Penandatangan Kedua (penyerah_user_id) ---
@@ -281,6 +290,109 @@ export default function BastBarangFormPage({ user }) {
     }
     loadDraftDoc();
   }, [id]);
+
+  // Auto-load preselected approved permohonan (from Tab 1 checkboxes or URL query ?merge_ids=1,2)
+  useEffect(() => {
+    if (isEditMode) return;
+    const stateMergeDocs = location.state?.mergedDocs;
+    const searchParams = new URLSearchParams(location.search);
+    const mergeIdsParam = searchParams.get('merge_ids');
+
+    if (Array.isArray(stateMergeDocs) && stateMergeDocs.length > 0) {
+      const ids = stateMergeDocs.map((d) => d.id);
+      const allItems = stateMergeDocs.flatMap((d) => {
+        const raw = d.items || d.data?.items || [];
+        if (raw.length > 0) return raw;
+        return [
+          {
+            nama_barang: d.nama_barang || d.category_label || 'Perangkat TI',
+            brand_series: '-',
+            no_inventaris: d.inventory_code || `AST-KAI-${d.id}`,
+            serial_number: '-',
+            keterangan: `Digabungkan dari Permohonan ${d.number || d.id}`,
+          },
+        ];
+      });
+      handleMergePrefill({
+        parentIds: ids,
+        parentDocs: stateMergeDocs.map((d) => ({
+          id: d.id,
+          number: d.number,
+          nama_pemohon: d.penyerah_name,
+          unit_kerja: d.penyerah_unit,
+        })),
+        headerData: stateMergeDocs[0]?.data || {},
+        items: allItems,
+      });
+    } else if (mergeIdsParam) {
+      const ids = mergeIdsParam.split(',').map((s) => s.trim()).filter(Boolean);
+      if (ids.length > 0) {
+        Promise.all(ids.map((docId) => api.getDocument(docId).catch(() => null))).then((results) => {
+          const validDocs = results.map((r) => r?.document || r?.data || r).filter((d) => d && d.id);
+          if (validDocs.length > 0) {
+            const allItems = validDocs.flatMap((d) => d.items || d.data?.items || []);
+            handleMergePrefill({
+              parentIds: validDocs.map((d) => d.id),
+              parentDocs: validDocs.map((d) => ({
+                id: d.id,
+                number: d.number || `BAST-${d.id}`,
+                nama_pemohon: d.data?.penyerah?.nama || d.requester?.name || '-',
+              })),
+              headerData: validDocs[0]?.data || {},
+              items: allItems,
+            });
+          }
+        });
+      }
+    }
+  }, [isEditMode, location.state, location.search]);
+
+  const handleMergePrefill = ({ parentIds: pIds, parentDocs: pDocs, headerData, items: pulledItems }) => {
+    setMergedParentIds(Array.isArray(pIds) ? pIds : []);
+    setMergedParentDocs(Array.isArray(pDocs) ? pDocs : []);
+
+    if (headerData && typeof headerData === 'object') {
+      setGeneralData((prev) => ({
+        tanggal_serah_terima:
+          headerData.tanggal_serah_terima ||
+          prev.tanggal_serah_terima ||
+          new Date().toISOString().split('T')[0],
+        tempat_serah_terima:
+          headerData.tempat_serah_terima || prev.tempat_serah_terima || 'Daop 6 Yogyakarta',
+        nama_unit:
+          headerData.nama_unit || prev.nama_unit || 'Unit Teknologi Informasi',
+        wilayah:
+          headerData.wilayah || prev.wilayah || 'Daop 6 Yogyakarta',
+      }));
+      if (headerData.penerima && headerData.penerima.nama) {
+        setPenerima((prev) => ({
+          ...prev,
+          nama: headerData.penerima.nama || prev.nama,
+          nipp: headerData.penerima.nipp || prev.nipp,
+          jabatan: headerData.penerima.jabatan || prev.jabatan,
+          tempat_kedudukan: headerData.penerima.tempat_kedudukan || prev.tempat_kedudukan,
+          personal_area: headerData.penerima.personal_area || prev.personal_area,
+        }));
+      }
+    }
+
+    if (Array.isArray(pulledItems) && pulledItems.length > 0) {
+      setItems(
+        pulledItems.map((it, idx) => ({
+          id: Date.now() + idx,
+          nama_barang: it.nama_barang || it.nama_aset || it.nama || 'Perangkat TI',
+          brand_series: it.brand_series || it.brand || '-',
+          no_inventaris: it.no_inventaris || it.id_aset || `INV-00${idx + 1}`,
+          serial_number: it.serial_number || it.serial_nomor || '-',
+          keterangan:
+            it.keterangan ||
+            (it.source_doc_number
+              ? `Digabung dari Permohonan ${it.source_doc_number}`
+              : 'Kondisi baik'),
+        }))
+      );
+    }
+  };
 
   // Load registered users and user signature
   useEffect(() => {
@@ -730,7 +842,9 @@ export default function BastBarangFormPage({ user }) {
       // 2. Struktur payload sesuai format spesifikasi BAST Barang (HO-01)
       let payload = {
         type: 'ho01',
+        ...(mergedParentIds.length > 0 ? { parent_id: Number(mergedParentIds[0]), parent_ids: mergedParentIds.map(Number) } : {}),
         data: {
+          ...(mergedParentIds.length > 0 ? { merged_parent_ids: mergedParentIds.map(Number), merged_references: mergedParentDocs.map((d) => d.number), is_berita_acara: true } : {}),
           tanggal_serah_terima: generalData.tanggal_serah_terima,
           tempat_serah_terima: generalData.tempat_serah_terima,
           nama_unit: generalData.nama_unit,
@@ -913,8 +1027,44 @@ export default function BastBarangFormPage({ user }) {
               navigate(newId ? `/bast-barang/${newId}` : '/bast-barang');
             }}
           />
+          <button
+            type="button"
+            onClick={() => setIsMergeModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-orange-50 hover:bg-orange-100 text-[#f05a22] border border-orange-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+          >
+            <Layers className="w-4 h-4 text-[#f05a22]" />
+            <span>Gabungkan Permohonan Disetujui (Multi-Select)</span>
+          </button>
         </div>
       </div>
+
+      {/* Multi-Permohonan Merged Badge */}
+      {mergedParentDocs.length > 0 && (
+        <div className="p-3.5 bg-blue-50/90 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-[#0b2046] text-white text-[10px] font-bold uppercase">
+              {mergedParentDocs.length > 1
+                ? `Gabungan ${mergedParentDocs.length} Permohonan BAST Barang`
+                : 'Terhubung ke Permohonan BAST Barang'}
+            </span>
+            {mergedParentDocs.map((pDoc, i) => (
+              <span
+                key={pDoc.id || i}
+                className="px-2 py-0.5 bg-white border border-blue-200 rounded font-mono font-bold text-[#0b2046] text-[11px]"
+              >
+                {pDoc.number}
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsMergeModalOpen(true)}
+            className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
+          >
+            + Tambah / Ganti Permohonan
+          </button>
+        </div>
+      )}
 
       {/* Non-Draft Lock Notice */}
       {isLockedNonDraft && (
@@ -2196,6 +2346,17 @@ export default function BastBarangFormPage({ user }) {
           </div>
         </div>
       )}
+
+      {/* MODAL GABUNGKAN BEBERAPA PERMOHONAN BAST BARANG */}
+      <Dsp01PullModal
+        isOpen={isMergeModalOpen}
+        onClose={() => setIsMergeModalOpen(false)}
+        targetType="ho01"
+        sourceType="ho01"
+        onSelectPrefill={handleMergePrefill}
+        customTitle="Gabungkan Beberapa Permohonan Serah Terima Barang (HO-01)"
+        customSubtitle="Pilih satu atau beberapa permohonan BAST Barang yang telah disetujui untuk digabungkan ke dalam satu Berita Acara Serah Terima."
+      />
     </div>
   );
 }
