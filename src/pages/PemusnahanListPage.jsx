@@ -1,26 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  FilePlus, 
-  Search, 
-  RefreshCw, 
-  Download, 
-  FileText, 
-  CheckCircle, 
-  XCircle, 
-  CheckSquare, 
-  Eye, 
-  FileDown, 
-  Clock, 
+import {
+  FilePlus,
+  Search,
+  RefreshCw,
+  FileText,
+  CheckCircle,
+  XCircle,
+  CheckSquare,
+  Eye,
+  Clock,
   AlertCircle,
-  Filter,
-  ShieldAlert,
   Edit3,
-  RotateCcw
+  RotateCcw,
+  ClipboardList,
 } from 'lucide-react';
-import { api, fallbackDocuments } from '../services/api';
-import ReviewModal from '../components/ReviewModal';
-import DocumentDetailModal from '../components/DocumentDetailModal';
+import { api } from '../services/api';
 import DocumentImportActions from '../components/DocumentImportActions';
 
 const formatJabatanText = (jabatan) => {
@@ -37,20 +32,9 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [unitFilter, setUnitFilter] = useState('all');
-
-  // Modal State
-  const [selectedReviewDoc, setSelectedReviewDoc] = useState(null);
-  const [selectedDetailDoc, setSelectedDetailDoc] = useState(null);
   const [actionNotice, setActionNotice] = useState(null);
-  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
-  // Check admin or super admin privilege
   const isAdminOrSuper = !user || user.role === 'admin' || user.role === 'super_admin';
-
-  const showToast = (msg) => {
-    setActionNotice(msg);
-    setTimeout(() => setActionNotice(null), 4000);
-  };
 
   const fetchDocs = async () => {
     setIsLoading(true);
@@ -59,7 +43,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         api.getDocuments({ type: 'dsp01' }),
         api.getApprovers('all=1').catch(() => api.getApprovers()).catch(() => []),
       ]);
-      const approversList = Array.isArray(approversRes) ? approversRes : (approversRes?.data || []);
+      const approversList = Array.isArray(approversRes) ? approversRes : approversRes?.data || [];
 
       let storedApproversMap = {};
       try {
@@ -67,7 +51,12 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
       } catch (e) {}
 
       if (res?.data) {
-        const mapped = res.data.map(doc => {
+        // Hanya menampilkan dokumen murni Permohonan Pemusnahan (DSP-01) tanpa modul lain
+        const onlyDsp01 = res.data.filter(
+          (d) => !d.type || String(d.type).toLowerCase() === 'dsp01'
+        );
+
+        const mapped = onlyDsp01.map((doc) => {
           const rawDoc = doc.data || {};
           const docNum = doc.number || doc.nomor || `PMH/000${doc.id}/X/2026`;
           const localEntry =
@@ -75,23 +64,36 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             storedApproversMap[String(docNum)] ||
             (rawDoc.revisi_dari_id ? storedApproversMap[String(rawDoc.revisi_dari_id)] : null);
 
-          // Hitung step approvals sesuai pilihan pemohon
           const approvalHistory = doc.approvals || doc.persetujuan || [];
-          const chain = (Array.isArray(rawDoc.approval_chain) && rawDoc.approval_chain.length > 0)
-            ? rawDoc.approval_chain
-            : (Array.isArray(localEntry?.approval_chain) && localEntry.approval_chain.length > 0)
-            ? localEntry.approval_chain
-            : [
-                rawDoc.verifikator_1_id || rawDoc.verifikator_1?.id || localEntry?.verifikator_1_id || localEntry?.v1?.id,
-                rawDoc.verifikator_2_id || rawDoc.verifikator_2?.id || localEntry?.verifikator_2_id || localEntry?.v2?.id,
-                rawDoc.verifikator_3_id || rawDoc.verifikator_3?.id || localEntry?.verifikator_3_id || localEntry?.v3?.id,
-              ].filter(Boolean);
+          const chain =
+            Array.isArray(rawDoc.approval_chain) && rawDoc.approval_chain.length > 0
+              ? rawDoc.approval_chain
+              : Array.isArray(localEntry?.approval_chain) && localEntry.approval_chain.length > 0
+              ? localEntry.approval_chain
+              : [
+                  rawDoc.verifikator_1_id ||
+                    rawDoc.verifikator_1?.id ||
+                    localEntry?.verifikator_1_id ||
+                    localEntry?.v1?.id,
+                  rawDoc.verifikator_2_id ||
+                    rawDoc.verifikator_2?.id ||
+                    localEntry?.verifikator_2_id ||
+                    localEntry?.v2?.id,
+                  rawDoc.verifikator_3_id ||
+                    rawDoc.verifikator_3?.id ||
+                    localEntry?.verifikator_3_id ||
+                    localEntry?.v3?.id,
+                ].filter(Boolean);
 
           let currentStepNumber = 1;
-          const pendingApproval = approvalHistory.find(a => (a.aksi === 'pending' || a.action === 'PENDING'));
-          const rejectedApproval = approvalHistory.find(a => (a.aksi === 'rejected' || a.action === 'REJECTED'));
+          const pendingApproval = approvalHistory.find(
+            (a) => a.aksi === 'pending' || a.action === 'PENDING'
+          );
+          const rejectedApproval = approvalHistory.find(
+            (a) => a.aksi === 'rejected' || a.action === 'REJECTED'
+          );
           if (chain.length > 0 && doc.penyetuju_id) {
-            const idx = chain.findIndex(cid => Number(cid) === Number(doc.penyetuju_id));
+            const idx = chain.findIndex((cid) => Number(cid) === Number(doc.penyetuju_id));
             if (idx !== -1) currentStepNumber = idx + 1;
           } else if (pendingApproval && pendingApproval.step) {
             currentStepNumber = Number(pendingApproval.step);
@@ -99,7 +101,6 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             currentStepNumber = Number(rejectedApproval.step);
           }
 
-          // Resolusi nama & jabatan pejabat verifikator sesuai pilihan pemohon pada tahap aktif
           const activeStepVerifierId =
             rawDoc[`verifikator_${currentStepNumber}_id`] ||
             rawDoc[`verifikator_${currentStepNumber}`]?.id ||
@@ -109,9 +110,10 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             doc.penyetuju_id;
 
           const matchedApproverUser = activeStepVerifierId
-            ? approversList.find(u => Number(u.id) === Number(activeStepVerifierId))
+            ? approversList.find((u) => Number(u.id) === Number(activeStepVerifierId))
             : null;
-          const localStepObj = rawDoc[`verifikator_${currentStepNumber}`] || localEntry?.[`v${currentStepNumber}`];
+          const localStepObj =
+            rawDoc[`verifikator_${currentStepNumber}`] || localEntry?.[`v${currentStepNumber}`];
 
           const approverName =
             rawDoc[`verifikator_${currentStepNumber}_nama`] ||
@@ -139,13 +141,20 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           const rawStatus = (doc.status || '').toLowerCase();
           const isDocDraft = rawStatus === 'draft' || rawStatus === 'draf';
           const isDocRejected = rawStatus === 'rejected' || rawStatus === 'ditolak';
-          const normalizedStatus = isDocDraft ? 'draft' : isDocRejected ? 'rejected' : (doc.status || 'in_review');
+          const normalizedStatus = isDocDraft
+            ? 'draft'
+            : isDocRejected
+            ? 'rejected'
+            : doc.status || 'in_review';
 
-          const rejectionNote = rejectedApproval?.catatan || rejectedApproval?.note || rawDoc.catatan_penolakan || '';
+          const rejectionNote =
+            rejectedApproval?.catatan || rejectedApproval?.note || rawDoc.catatan_penolakan || '';
 
           let stepLabel = `Tahap ${currentStepNumber}: Menunggu Disposisi`;
           if (approverName) {
-            stepLabel = `Tahap ${currentStepNumber}: ${approverName}${approverJabatan ? ` (${approverJabatan})` : ''}`;
+            stepLabel = `Tahap ${currentStepNumber}: ${approverName}${
+              approverJabatan ? ` (${approverJabatan})` : ''
+            }`;
           } else if (currentStepNumber === 1) {
             stepLabel = 'Tahap 1: Verifikasi Atasan Langsung';
           } else if (currentStepNumber === 2) {
@@ -153,6 +162,14 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           } else if (currentStepNumber === 3) {
             stepLabel = 'Tahap 3: Penyetuju Akhir';
           }
+
+          const itemsArr = doc.items || rawDoc.items || [];
+          const firstItem = itemsArr[0];
+          const assetSummary = firstItem?.nama_aset
+            ? `${firstItem.nama_aset}${
+                itemsArr.length > 1 ? ` (+${itemsArr.length - 1} item lainnya)` : ''
+              }`
+            : 'Permohonan Pemusnahan Aset TI';
 
           return {
             ...doc,
@@ -162,22 +179,34 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             can_verify: doc.can_verify,
             can_revise: doc.can_revise,
             verification_steps: doc.verification_steps,
-            inventory_code: doc.data?.id_aset || doc.data?.no_inventaris || `AST-KAI-${doc.id}`,
-            type: doc.type || doc.tipe || 'dsp01',
-            category_label: doc.type === 'dsp01' ? 'Permohonan Pemusnahan Aset TI' :
-              doc.type === 'dsp02' ? 'Berita Acara Pemusnahan' : 'Penghapusan Aset TI',
+            inventory_code:
+              firstItem?.id_aset ||
+              doc.data?.id_aset ||
+              doc.data?.no_inventaris ||
+              `AST-KAI-${doc.id}`,
+            type: 'dsp01',
+            category_label: assetSummary,
             category_type: 'pemusnahan',
-            requester_name: doc.requester?.name || doc.requester?.nama || doc.data?.nama_pemohon || 'Petugas TI',
-            requester_unit: (typeof doc.requester?.jabatan === 'object' ? doc.requester?.jabatan?.nama : doc.requester?.jabatan) || doc.requester?.unit_kerja || doc.data?.unit_kerja || 'DAOP 1 Jakarta',
+            requester_name:
+              doc.requester?.name ||
+              doc.requester?.nama ||
+              doc.data?.nama_pemohon ||
+              'Petugas TI',
+            requester_unit:
+              (typeof doc.requester?.jabatan === 'object'
+                ? doc.requester?.jabatan?.nama
+                : doc.requester?.jabatan) ||
+              doc.requester?.unit_kerja ||
+              doc.data?.unit_kerja ||
+              'DAOP 1 Jakarta',
             requester_nip: doc.requester?.nip || doc.data?.nip_pemohon || '62489',
-            date: new Date(doc.submitted_at || doc.created_at || Date.now()).toLocaleDateString('id-ID', {
+            date: new Date(
+              doc.submitted_at || doc.created_at || Date.now()
+            ).toLocaleDateString('id-ID', {
               day: '2-digit',
               month: 'short',
               year: 'numeric',
             }),
-            book_value: doc.data?.nilai_buku
-              ? `Rp ${Number(doc.data.nilai_buku).toLocaleString('id-ID')}`
-              : 'Rp 148.500.000',
             status: normalizedStatus,
             penyetuju_id: doc.penyetuju_id || activeStepVerifierId,
             current_step: currentStepNumber,
@@ -185,9 +214,13 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             rejection_note: rejectionNote,
             is_revised: Boolean(rawDoc.is_revised || rawDoc.catatan_revisi),
             revisi_ke: Number(rawDoc.revisi_ke) || 0,
-            status_label: isDocDraft ? 'Draf Pengajuan' :
-              doc.status === 'approved' ? 'Disetujui Penuh (Sah)' :
-              isDocRejected ? 'Ditolak / Perlu Revisi' : stepLabel,
+            status_label: isDocDraft
+              ? 'Draf Pengajuan'
+              : doc.status === 'approved'
+              ? 'Disetujui Penuh (Sah)'
+              : isDocRejected
+              ? 'Ditolak / Perlu Revisi'
+              : stepLabel,
           };
         });
         setDocuments(mapped);
@@ -209,36 +242,44 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
   // Filtered documents
   const filteredDocuments = documents.filter((doc) => {
     const q = searchQuery.toLowerCase().trim();
-    const matchQuery = !q ||
+    const matchQuery =
+      !q ||
       doc.number?.toLowerCase().includes(q) ||
       doc.inventory_code?.toLowerCase().includes(q) ||
       doc.requester_name?.toLowerCase().includes(q) ||
       doc.category_label?.toLowerCase().includes(q) ||
       doc.current_approver_name?.toLowerCase().includes(q);
 
-    const matchStatus = statusFilter === 'all' || 
-      doc.status === statusFilter || 
+    const matchStatus =
+      statusFilter === 'all' ||
+      doc.status === statusFilter ||
       (statusFilter === 'draft' && (doc.status === 'draft' || doc.status === 'draf')) ||
-      (statusFilter === 'in_review' && (doc.status === 'in_review' || doc.status === 'pending')) ||
-      (statusFilter === 'rejected' && (doc.status === 'rejected' || doc.status === 'ditolak'));
+      (statusFilter === 'in_review' &&
+        (doc.status === 'in_review' || doc.status === 'pending')) ||
+      (statusFilter === 'rejected' &&
+        (doc.status === 'rejected' || doc.status === 'ditolak'));
 
-    const matchUnit = unitFilter === 'all' || doc.requester_unit?.toLowerCase().includes(unitFilter.toLowerCase());
+    const matchUnit =
+      unitFilter === 'all' ||
+      doc.requester_unit?.toLowerCase().includes(unitFilter.toLowerCase());
 
     return matchQuery && matchStatus && matchUnit;
   });
 
   // Calculate dynamic metrics
   const totalCount = documents.length;
-  const draftCount = documents.filter(d => d.status === 'draft' || d.status === 'draf').length;
-  const pendingCount = documents.filter(d => d.status === 'in_review' || d.status === 'pending').length;
-  const approvedCount = documents.filter(d => d.status === 'approved').length;
-  const rejectedCount = documents.filter(d => d.status === 'rejected' || d.status === 'ditolak').length;
+  const draftCount = documents.filter(
+    (d) => d.status === 'draft' || d.status === 'draf'
+  ).length;
+  const pendingCount = documents.filter(
+    (d) => d.status === 'in_review' || d.status === 'pending'
+  ).length;
+  const approvedCount = documents.filter((d) => d.status === 'approved').length;
+  const rejectedCount = documents.filter(
+    (d) => d.status === 'rejected' || d.status === 'ditolak'
+  ).length;
 
   const handleOpenReview = (doc) => {
-    navigate(`/pemusnahan/${doc.id}/review`);
-  };
-
-  const handleOpenDetail = (doc) => {
     navigate(`/pemusnahan/${doc.id}/review`);
   };
 
@@ -249,9 +290,9 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         <div className="fixed top-5 right-5 z-50 p-4 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2.5 shadow-xl animate-in fade-in">
           <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{actionNotice}</span>
-          <button 
-            type="button" 
-            onClick={() => setActionNotice(null)} 
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
             className="ml-2 text-emerald-600 hover:text-emerald-900"
           >
             ✕
@@ -263,13 +304,13 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[#0b2046] flex items-center gap-3">
-            Pemusnahan & Penghapusan Aset
+            Permohonan Pemusnahan Aset TI
             <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-xs font-semibold rounded-md border border-blue-200">
-              AUDIT & COMPLIANCE TI
+              DSP-01 • PERMOHONAN PEMUSNAHAN
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Monitoring pengajuan permohonan pemusnahan aset TI berjenjang (DSP-01) PT Kereta Api Indonesia (Persero).
+            Daftar pengajuan permohonan pemusnahan aset TI berjenjang (DSP-01) PT Kereta Api Indonesia (Persero).
           </p>
         </div>
 
@@ -283,18 +324,22 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
               if (newId) navigate(`/pemusnahan/${newId}/review`);
             }}
           />
-          <button 
-            type="button" 
-            onClick={fetchDocs} 
+          <button
+            type="button"
+            onClick={fetchDocs}
             disabled={isLoading}
             className="flex items-center gap-2 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-500'}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${
+                isLoading ? 'animate-spin text-blue-600' : 'text-slate-500'
+              }`}
+            />
             <span>Segarkan</span>
           </button>
 
-          <button 
-            type="button" 
+          <button
+            type="button"
             onClick={() => navigate('/pemusnahan/create')}
             className="flex items-center gap-2 px-4 py-2 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-xl text-xs font-bold transition-colors shadow-xs cursor-pointer"
           >
@@ -304,34 +349,51 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         </div>
       </div>
 
+      {/* Single Tab Bar: Hanya Tab Daftar Permohonan tanpa ada list modul lainnya */}
+      <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+        <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#0b2046] text-white shadow-sm">
+          <ClipboardList className="w-4 h-4 text-orange-400" />
+          <span>Daftar Permohonan Pemusnahan (DSP-01)</span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-white">
+            {totalCount}
+          </span>
+        </div>
+      </div>
+
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {/* Total */}
-        <div 
+        <div
           onClick={() => setStatusFilter('all')}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all' ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30' : 'border-slate-200 hover:border-slate-300'
+            statusFilter === 'all'
+              ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
+              : 'border-slate-200 hover:border-slate-300'
           }`}
         >
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Dokumen</p>
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              Total Permohonan
+            </p>
             <FileText className="w-5 h-5 text-slate-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-[#0b2046]">{totalCount}</h3>
-            <span className="text-xs text-slate-500 font-medium">Berkas Dokumen</span>
+            <span className="text-xs text-slate-500 font-medium">Berkas DSP-01</span>
           </div>
         </div>
 
-        {/* Pending */}
-        <div 
+        <div
           onClick={() => setStatusFilter('in_review')}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'in_review' ? 'border-orange-500 ring-1 ring-orange-500/30' : 'border-orange-200 hover:border-orange-300'
+            statusFilter === 'in_review'
+              ? 'border-orange-500 ring-1 ring-orange-500/30'
+              : 'border-orange-200 hover:border-orange-300'
           }`}
         >
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">Menunggu Persetujuan</p>
+            <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">
+              Menunggu Persetujuan
+            </p>
             <div className="w-6 h-6 rounded-full bg-orange-100 flex items-center justify-center">
               <Clock className="w-3.5 h-3.5 text-orange-600" />
             </div>
@@ -342,15 +404,18 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           </div>
         </div>
 
-        {/* Approved */}
-        <div 
+        <div
           onClick={() => setStatusFilter('approved')}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'approved' ? 'border-emerald-500 ring-1 ring-emerald-500/30' : 'border-emerald-200 hover:border-emerald-300'
+            statusFilter === 'approved'
+              ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+              : 'border-emerald-200 hover:border-emerald-300'
           }`}
         >
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">Disetujui / Selesai</p>
+            <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
+              Disetujui / Selesai
+            </p>
             <CheckCircle className="w-5 h-5 text-emerald-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -359,15 +424,18 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           </div>
         </div>
 
-        {/* Rejected */}
-        <div 
+        <div
           onClick={() => setStatusFilter('rejected')}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'rejected' ? 'border-rose-500 ring-1 ring-rose-500/30' : 'border-rose-200 hover:border-rose-300'
+            statusFilter === 'rejected'
+              ? 'border-rose-500 ring-1 ring-rose-500/30'
+              : 'border-rose-200 hover:border-rose-300'
           }`}
         >
           <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-rose-700 uppercase tracking-wider">Ditolak / Revisi</p>
+            <p className="text-xs font-bold text-rose-700 uppercase tracking-wider">
+              Ditolak / Revisi
+            </p>
             <XCircle className="w-5 h-5 text-rose-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -402,7 +470,9 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                 : 'bg-white hover:bg-rose-100 text-rose-900 border-rose-300'
             }`}
           >
-            {statusFilter === 'rejected' ? 'Tampilkan Semua' : `Lihat Dokumen Ditolak (${rejectedCount})`}
+            {statusFilter === 'rejected'
+              ? 'Tampilkan Semua'
+              : `Lihat Dokumen Ditolak (${rejectedCount})`}
           </button>
         </div>
       )}
@@ -437,54 +507,36 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         </div>
       )}
 
-      {/* Role Notice for Admin / Super Admin */}
-      {isAdminOrSuper && pendingCount > 0 && (
-        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center shrink-0">
-              <CheckSquare className="w-4 h-4 text-blue-700" />
-            </div>
-            <div>
-              <h4 className="text-xs font-bold text-blue-900">
-                Akses Otorisator Aktif: Terdapat {pendingCount} Berkas Menunggu Disposisi Anda
-              </h4>
-              <p className="text-[11px] text-blue-800/80 mt-0.5">
-                Sebagai {user?.roleLabel || 'Pejabat Otorisator / Admin'}, Anda dapat meninjau rincian dokumen dan memberikan persetujuan atau penolakan dengan catatan resmi.
-              </p>
-            </div>
-          </div>
-          <span className="px-2.5 py-1 text-[11px] font-bold rounded bg-blue-200/80 text-blue-900 shrink-0">
-            Disposisi e-Sign
-          </span>
-        </div>
-      )}
-
       {/* Filters Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-4 items-center shadow-xs">
         <div className="relative flex-1 min-w-[260px]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input 
-            type="text" 
+          <input
+            type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari No. Dokumen, Kode Aset, atau Nama Pemohon..." 
+            placeholder="Cari No. Permohonan DSP-01, Kode Aset, atau Nama Pemohon..."
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#f05a22]"
           />
         </div>
         <div className="flex flex-wrap gap-3">
-          <select 
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
           >
             <option value="all">Semua Status Verifikasi</option>
-            <option value="draft">Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}</option>
+            <option value="draft">
+              Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
+            </option>
             <option value="in_review">Menunggu Persetujuan</option>
             <option value="approved">Disetujui Penuh</option>
-            <option value="rejected">Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}</option>
+            <option value="rejected">
+              Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
+            </option>
           </select>
 
-          <select 
+          <select
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
@@ -499,7 +551,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           </select>
         </div>
         {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
-          <button 
+          <button
             type="button"
             onClick={() => {
               setSearchQuery('');
@@ -514,16 +566,16 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
       </div>
 
       {/* Main Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <table className="w-full text-left border-collapse text-xs">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+        <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[900px]">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <th className="px-5 py-3.5 w-12 text-center">NO</th>
-              <th className="px-5 py-3.5">NOMOR REGISTRASI</th>
+              <th className="px-5 py-3.5">NOMOR PERMOHONAN</th>
               <th className="px-5 py-3.5">TIPE DOKUMEN</th>
               <th className="px-5 py-3.5">RINCIAN ASET</th>
               <th className="px-5 py-3.5">TANGGAL</th>
-              <th className="px-5 py-3.5">PEMOHON & UNIT</th>
+              <th className="px-5 py-3.5">PEMOHON &amp; UNIT</th>
               <th className="px-5 py-3.5">STATUS</th>
               <th className="px-5 py-3.5 text-center">AKSI</th>
             </tr>
@@ -534,7 +586,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                 <td colSpan="8" className="px-6 py-12 text-center text-slate-400">
                   <div className="flex items-center justify-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Memuat daftar dokumen pemusnahan...</span>
+                    <span>Memuat daftar permohonan pemusnahan (DSP-01)...</span>
                   </div>
                 </td>
               </tr>
@@ -542,35 +594,43 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
               <tr>
                 <td colSpan="8" className="px-6 py-12 text-center text-slate-400">
                   <AlertCircle className="w-6 h-6 mx-auto mb-1 text-slate-300" />
-                  <span>Tidak ada dokumen yang sesuai dengan filter pencarian.</span>
+                  <span>Tidak ada dokumen permohonan pemusnahan yang sesuai filter.</span>
                 </td>
               </tr>
             ) : (
               filteredDocuments.map((doc, idx) => {
                 const isDraft = doc.status === 'draft' || doc.status === 'draf';
-                const isPending = !isDraft && (doc.status === 'in_review' || doc.status === 'pending');
+                const isPending =
+                  !isDraft && (doc.status === 'in_review' || doc.status === 'pending');
                 const isApproved = doc.status === 'approved';
                 const isRejected = doc.status === 'rejected' || doc.status === 'ditolak';
 
                 return (
-                  <tr key={doc.id || idx} className="hover:bg-slate-50/70 transition-colors">
+                  <tr
+                    key={doc.id || idx}
+                    className="hover:bg-slate-50/70 transition-colors"
+                  >
                     <td className="px-5 py-3.5 text-center text-slate-400 font-medium">
                       {idx + 1}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#0b2046] font-mono text-xs">{doc.number}</span>
+                        <span className="font-bold text-[#0b2046] font-mono text-xs">
+                          {doc.number}
+                        </span>
                         {doc.is_revised && (
                           <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[9px] font-bold">
                             Revisi {doc.revisi_ke > 0 ? `#${doc.revisi_ke}` : ''}
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">Klasifikasi: Aset Operasional</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Klasifikasi: Permohonan Pemusnahan Aset
+                      </div>
                     </td>
                     <td className="px-5 py-3.5">
                       <span className="px-2 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-bold rounded border border-slate-200">
-                        {doc.type === 'dsp01' ? 'DSP-01: Permohonan' : doc.type === 'dsp02' ? 'DSP-02: Berita Acara' : 'DSP-03: Penghapusan'}
+                        DSP-01: Permohonan
                       </span>
                     </td>
                     <td className="px-5 py-3.5">
@@ -590,29 +650,49 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                           {(doc.requester_name || 'US').substring(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-bold text-slate-900 truncate">{doc.requester_name}</div>
-                          <div className="text-[10px] text-slate-400 truncate">{doc.requester_unit}</div>
+                          <div className="font-bold text-slate-900 truncate">
+                            {doc.requester_name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {doc.requester_unit}
+                          </div>
                         </div>
                       </div>
                     </td>
                     <td className="px-5 py-3.5">
-                      <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full border inline-flex items-center gap-1.5
-                        ${isDraft ? 'bg-amber-50 text-amber-800 border-amber-200' :
-                          isPending ? 'bg-orange-50 text-orange-700 border-orange-200' : 
-                          isApproved ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 
-                          isRejected ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                          'bg-slate-50 text-slate-700 border-slate-200'}`}
+                      <span
+                        className={`px-2.5 py-1 text-[10px] font-bold rounded-full border inline-flex items-center gap-1.5 ${
+                          isDraft
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : isPending
+                            ? 'bg-orange-50 text-orange-700 border-orange-200'
+                            : isApproved
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : isRejected
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          isDraft ? 'bg-amber-500' :
-                          isPending ? 'bg-orange-500 animate-pulse' : 
-                          isApproved ? 'bg-emerald-500' : 
-                          isRejected ? 'bg-rose-500' : 'bg-slate-400'
-                        }`}></span>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isDraft
+                              ? 'bg-amber-500'
+                              : isPending
+                              ? 'bg-orange-500 animate-pulse'
+                              : isApproved
+                              ? 'bg-emerald-500'
+                              : isRejected
+                              ? 'bg-rose-500'
+                              : 'bg-slate-400'
+                          }`}
+                        ></span>
                         <span>{doc.status_label}</span>
                       </span>
                       {isRejected && doc.rejection_note && (
-                        <div className="text-[10px] text-rose-600 mt-1 max-w-[200px] truncate" title={`Catatan Penolakan: ${doc.rejection_note}`}>
+                        <div
+                          className="text-[10px] text-rose-600 mt-1 max-w-[200px] truncate"
+                          title={`Catatan Penolakan: ${doc.rejection_note}`}
+                        >
                           Catatan: &ldquo;{doc.rejection_note}&rdquo;
                         </div>
                       )}
@@ -623,20 +703,16 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              id={`btn-edit-draft-${doc.id || idx}`}
                               onClick={() => navigate(`/pemusnahan/${doc.id}/edit`)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#f05a22] hover:bg-[#d94a18] text-white transition-all shadow-2xs cursor-pointer"
-                              title="Edit dan lanjutkan pengajuan draf permohonan"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>Edit Draf</span>
                             </button>
                             <button
                               type="button"
-                              id={`btn-view-${doc.id || idx}`}
                               onClick={() => handleOpenReview(doc)}
                               className="inline-flex items-center p-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
-                              title="Lihat Pratinjau Draf"
                             >
                               <Eye className="w-3.5 h-3.5 text-slate-500" />
                             </button>
@@ -645,52 +721,53 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              id={`btn-revisi-${doc.id || idx}`}
                               onClick={() => navigate(`/pemusnahan/${doc.id}/revisi`)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-2xs cursor-pointer"
-                              title="Buka Formulir Revisi untuk memperbaiki dan mengajukan ulang permohonan yang ditolak"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>Formulir Revisi</span>
                             </button>
                             <button
                               type="button"
-                              id={`btn-view-rejected-${doc.id || idx}`}
                               onClick={() => handleOpenReview(doc)}
                               className="inline-flex items-center p-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
-                              title="Lihat Rincian & Catatan Penolakan"
                             >
                               <Eye className="w-3.5 h-3.5 text-slate-500" />
                             </button>
                           </div>
-                        ) : (() => {
-                          const canAct = isPending && (isAdminOrSuper || (user?.id && doc.penyetuju_id && Number(user.id) === Number(doc.penyetuju_id)));
-                          return (
-                            <button
-                              type="button"
-                              id={`btn-review-${doc.id || idx}`}
-                              onClick={() => handleOpenReview(doc)}
-                              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer ${
-                                canAct
-                                  ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                              }`}
-                              title={canAct ? 'Buka Telaah Dokumen & Otorisasi Persetujuan' : 'Buka Rincian Dokumen'}
-                            >
-                              {canAct ? (
-                                <>
-                                  <CheckSquare className="w-3.5 h-3.5" />
-                                  <span>Review & Approval</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="w-3.5 h-3.5 text-slate-500" />
-                                  <span>Lihat Dokumen</span>
-                                </>
-                              )}
-                            </button>
-                          );
-                        })()}
+                        ) : (
+                          (() => {
+                            const canAct =
+                              isPending &&
+                              (isAdminOrSuper ||
+                                (user?.id &&
+                                  doc.penyetuju_id &&
+                                  Number(user.id) === Number(doc.penyetuju_id)));
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenReview(doc)}
+                                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer ${
+                                  canAct
+                                    ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                                }`}
+                              >
+                                {canAct ? (
+                                  <>
+                                    <CheckSquare className="w-3.5 h-3.5" />
+                                    <span>Review &amp; Approval</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Eye className="w-3.5 h-3.5 text-slate-500" />
+                                    <span>Lihat Dokumen</span>
+                                  </>
+                                )}
+                              </button>
+                            );
+                          })()
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -700,7 +777,6 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           </tbody>
         </table>
       </div>
-
     </div>
   );
 }

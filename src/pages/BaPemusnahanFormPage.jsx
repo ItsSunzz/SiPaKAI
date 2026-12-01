@@ -73,9 +73,11 @@ export default function BaPemusnahanFormPage({ user }) {
   const [errorMessage, setErrorMessage] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
 
-  // Parent DSP-01 & Revision states
+  // Parent DSP-01 & Multi-Permohonan Merging states
   const [parentId, setParentId] = useState(null);
+  const [parentIds, setParentIds] = useState([]);
   const [parentDocInfo, setParentDocInfo] = useState(null);
+  const [parentDocsList, setParentDocsList] = useState([]);
   const [docStatus, setDocStatus] = useState('draft');
   const [revisionData, setRevisionData] = useState(null);
   const [catatanRevisi, setCatatanRevisi] = useState('');
@@ -272,14 +274,101 @@ export default function BaPemusnahanFormPage({ user }) {
     loadDoc();
   }, [id, isEditMode, isRevisiPath]);
 
+  // Auto-load preselected approved permohonan (from Tab 1 checkboxes or URL query ?merge_ids=1,2)
+  useEffect(() => {
+    if (isEditMode) return;
+    const stateMergeDocs = location.state?.mergedDocs;
+    const searchParams = new URLSearchParams(location.search);
+    const mergeIdsParam = searchParams.get('merge_ids');
+
+    if (Array.isArray(stateMergeDocs) && stateMergeDocs.length > 0) {
+      const ids = stateMergeDocs.map((d) => d.id);
+      const refNums = stateMergeDocs.map((d) => d.number || `PMH-${d.id}`).join(', ');
+      const allItems = stateMergeDocs.flatMap((d) => {
+        const raw = d.items || d.data?.items || [];
+        if (raw.length > 0) return raw;
+        return [
+          {
+            nama_aset: d.category_label || d.nama_aset || 'Aset TI Terkait',
+            jenis_aset: d.jenis_aset || 'Fisik',
+            id_aset: d.inventory_code || d.id_aset || `AST-KAI-${d.id}`,
+            jumlah: 1,
+            satuan: 'Unit',
+            keterangan: `Dimusnahkan sesuai Permohonan ${d.number || d.id}`,
+          },
+        ];
+      });
+      handleSelectDsp01Prefill({
+        parentId: ids[0],
+        parentIds: ids,
+        parentDoc: {
+          id: ids[0],
+          number: refNums,
+          nama_pemohon: Array.from(new Set(stateMergeDocs.map((d) => d.requester_name).filter(Boolean))).join(', '),
+          unit_kerja: Array.from(new Set(stateMergeDocs.map((d) => d.requester_unit).filter(Boolean))).join(', '),
+        },
+        parentDocs: stateMergeDocs.map((d) => ({
+          id: d.id,
+          number: d.number,
+          nama_pemohon: d.requester_name,
+          unit_kerja: d.requester_unit,
+        })),
+        headerData: {
+          nomor_referensi: refNums,
+          business_area: stateMergeDocs[0]?.data?.business_area || stateMergeDocs[0]?.requester_unit || 'B060',
+          lokasi: stateMergeDocs[0]?.data?.lokasi || 'Workshop TI Balai Yasa Manggarai',
+        },
+        items: allItems,
+      });
+    } else if (mergeIdsParam) {
+      const ids = mergeIdsParam.split(',').map((s) => s.trim()).filter(Boolean);
+      if (ids.length > 0) {
+        Promise.all(ids.map((docId) => api.getDocument(docId).catch(() => null))).then((results) => {
+          const validDocs = results.map((r) => r?.document || r?.data || r).filter((d) => d && d.id);
+          if (validDocs.length > 0) {
+            const refNums = validDocs.map((d) => d.number || `PMH-${d.id}`).join(', ');
+            const allItems = validDocs.flatMap((d) => d.items || d.data?.items || []);
+            handleSelectDsp01Prefill({
+              parentId: validDocs[0].id,
+              parentIds: validDocs.map((d) => d.id),
+              parentDoc: {
+                id: validDocs[0].id,
+                number: refNums,
+                nama_pemohon: validDocs.map((d) => d.requester?.name || d.data?.nama_pemohon).filter(Boolean).join(', '),
+              },
+              parentDocs: validDocs.map((d) => ({
+                id: d.id,
+                number: d.number || `PMH-${d.id}`,
+                nama_pemohon: d.requester?.name || d.data?.nama_pemohon || '-',
+              })),
+              headerData: {
+                nomor_referensi: refNums,
+              },
+              items: allItems,
+            });
+          }
+        });
+      }
+    }
+  }, [isEditMode, location.state, location.search]);
+
   // Open DSP-01 Pull Modal
   const handleOpenImportModal = () => {
     setIsImportModalOpen(true);
   };
 
-  const handleSelectDsp01Prefill = ({ parentId: pId, parentDoc, headerData, items: pulledItems }) => {
+  const handleSelectDsp01Prefill = ({
+    parentId: pId,
+    parentIds: pIds,
+    parentDoc,
+    parentDocs,
+    headerData,
+    items: pulledItems,
+  }) => {
     setParentId(pId);
+    setParentIds(Array.isArray(pIds) && pIds.length > 0 ? pIds : pId ? [pId] : []);
     setParentDocInfo(parentDoc);
+    setParentDocsList(Array.isArray(parentDocs) && parentDocs.length > 0 ? parentDocs : parentDoc ? [parentDoc] : []);
 
     setFormData(prev => ({
       ...prev,
@@ -306,12 +395,23 @@ export default function BaPemusnahanFormPage({ user }) {
         jumlah: Number(it.jumlah) || 1,
         satuan: it.satuan || 'Unit',
         metode_pemusnahan: it.metode_pemusnahan || 'Penghancuran fisik',
-        keterangan: it.keterangan || it.alasan_pemusnahan || it.alasan || 'Dimusnahkan sesuai persetujuan DSP-01',
+        keterangan:
+          it.keterangan ||
+          it.alasan_pemusnahan ||
+          it.alasan ||
+          (it.source_doc_number
+            ? `Dimusnahkan sesuai Permohonan ${it.source_doc_number}`
+            : 'Dimusnahkan sesuai persetujuan DSP-01'),
       }));
       setItems(mappedItems);
     }
 
-    showToast(`Data aset & referensi berhasil ditarik dari DSP-01 (${parentDoc?.number || pId})`);
+    const countMerged = Array.isArray(pIds) ? pIds.length : 1;
+    showToast(
+      countMerged > 1
+        ? `Berhasil menggabungkan ${countMerged} permohonan disetujui (${parentDoc?.number}) ke dalam 1 Berita Acara!`
+        : `Data aset & referensi berhasil ditarik dari DSP-01 (${parentDoc?.number || pId})`
+    );
   };
 
   const handleImportPreviewData = (importedData, importedItems) => {
@@ -352,11 +452,14 @@ export default function BaPemusnahanFormPage({ user }) {
       type: 'dsp02',
       submit: submitNow,
       ...(parentId ? { parent_id: Number(parentId), dsp01_id: Number(parentId) } : {}),
+      ...(parentIds.length > 0 ? { parent_ids: parentIds.map(Number) } : {}),
       approver_id: submitNow ? primaryApproverId : undefined,
       status: submitNow ? 'pending' : 'draft',
       number: formData.number,
       data: {
         ...(parentId ? { parent_id: Number(parentId), dsp01_id: Number(parentId) } : {}),
+        ...(parentIds.length > 0 ? { merged_parent_ids: parentIds.map(Number) } : {}),
+        ...(parentDocsList.length > 0 ? { merged_references: parentDocsList.map(d => d.number) } : {}),
         nomor_referensi: formData.nomor_referensi,
         business_area: formData.business_area,
         tanggal_pelaksanaan: formData.tanggal_pelaksanaan,
@@ -587,24 +690,37 @@ export default function BaPemusnahanFormPage({ user }) {
           <button
             type="button"
             onClick={handleOpenImportModal}
-            className="px-4 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-2xs"
+            className="px-4 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-2xs cursor-pointer"
           >
             <Sparkles className="w-4 h-4 text-sky-600" />
-            <span>Tarik dari Dokumen DSP-01</span>
+            <span>Gabungkan Permohonan DSP-01 (Multi-Select)</span>
           </button>
         </div>
       </div>
 
-      {/* Parent DSP-01 Badge */}
-      {(parentId || parentDocInfo) && (
+      {/* Parent DSP-01 / Multi-Permohonan Merged Badge */}
+      {(parentId || parentDocInfo || parentDocsList.length > 0) && (
         <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded bg-[#003580] text-white text-[10px] font-bold uppercase">
-              Terhubung ke DSP-01
+              {parentDocsList.length > 1
+                ? `Gabungan ${parentDocsList.length} Permohonan DSP-01`
+                : 'Terhubung ke Permohonan DSP-01'}
             </span>
-            <span className="font-mono font-bold text-[#003580]">
-              {parentDocInfo?.number || formData.nomor_referensi}
-            </span>
+            {parentDocsList.length > 1 ? (
+              parentDocsList.map((pDoc, i) => (
+                <span
+                  key={pDoc.id || i}
+                  className="px-2 py-0.5 bg-white border border-blue-200 rounded font-mono font-bold text-[#003580] text-[11px]"
+                >
+                  {pDoc.number}
+                </span>
+              ))
+            ) : (
+              <span className="font-mono font-bold text-[#003580]">
+                {parentDocInfo?.number || formData.nomor_referensi}
+              </span>
+            )}
             {parentDocInfo?.nama_pemohon && (
               <span className="text-slate-600">
                 • Pemohon: <strong>{parentDocInfo.nama_pemohon}</strong>
@@ -614,9 +730,9 @@ export default function BaPemusnahanFormPage({ user }) {
           <button
             type="button"
             onClick={handleOpenImportModal}
-            className="text-[11px] font-bold text-blue-700 hover:underline"
+            className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
           >
-            Ganti Referensi DSP-01
+            + Tambah / Ganti Permohonan DSP-01
           </button>
         </div>
       )}

@@ -37,6 +37,9 @@ export default function DocumentRevisionSection({
   const canRevise = Boolean(doc?.can_revise !== undefined ? doc.can_revise : (isRejected && isOwner));
   const verificationSteps = Array.isArray(doc?.verification_steps) ? doc.verification_steps : [];
   const parentDoc = doc?.parent_document || null;
+  const mergedReferences = Array.isArray(doc?.data?.merged_references)
+    ? doc.data.merged_references
+    : [];
 
   useEffect(() => {
     if (!doc?.id || (!isRejected && !canRevise && (!doc?.revision_count || doc.revision_count <= 0))) {
@@ -101,14 +104,14 @@ export default function DocumentRevisionSection({
     ? doc.revision_history
     : [];
 
-  if (!parentDoc && verificationSteps.length === 0 && !isRejected && !canRevise && revisionHistory.length === 0) {
+  if (!parentDoc && mergedReferences.length === 0 && verificationSteps.length === 0 && !isRejected && !canRevise && revisionHistory.length === 0) {
     return null;
   }
 
   return (
     <div className="max-w-5xl mx-auto mb-5 space-y-4 print:hidden">
-      {/* 1. Badge / Link Referensi Dokumen Induk (DSP-01) */}
-      {parentDoc && (
+      {/* 1. Badge / Link Referensi Dokumen Induk (Tunggal atau Penggabungan Beberapa Permohonan) */}
+      {(parentDoc || mergedReferences.length > 0) && (
         <div className="bg-blue-50/90 border border-blue-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-[#0b2046] text-white flex items-center justify-center shrink-0">
@@ -117,27 +120,42 @@ export default function DocumentRevisionSection({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200">
-                  Referensi Dokumen Induk (DSP-01)
+                  {mergedReferences.length > 1
+                    ? `Gabungan ${mergedReferences.length} Permohonan Disetujui`
+                    : 'Referensi Dokumen Permohonan'}
                 </span>
-                <span className="text-xs font-extrabold text-[#0b2046] font-mono">
-                  {parentDoc.number || parentDoc.no_dokumen || `ID #${parentDoc.id}`}
-                </span>
+                {mergedReferences.length > 0 ? (
+                  mergedReferences.map((refNum, rIdx) => (
+                    <span
+                      key={rIdx}
+                      className="text-xs font-extrabold text-[#0b2046] font-mono bg-white px-2 py-0.5 rounded border border-blue-200"
+                    >
+                      {refNum}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs font-extrabold text-[#0b2046] font-mono">
+                    {parentDoc?.number || parentDoc?.no_dokumen || `ID #${parentDoc?.id}`}
+                  </span>
+                )}
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                Pemohon: <strong className="text-slate-800">{parentDoc.nama_pemohon || parentDoc.requester_name || '-'}</strong>
-                {parentDoc.tanggal_permohonan ? ` • Tanggal Permohonan: ${parentDoc.tanggal_permohonan}` : ''}
-                {parentDoc.unit_kerja ? ` • Unit: ${parentDoc.unit_kerja}` : ''}
-              </p>
+              {parentDoc && (
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Pemohon: <strong className="text-slate-800">{parentDoc.nama_pemohon || parentDoc.requester_name || '-'}</strong>
+                  {parentDoc.tanggal_permohonan ? ` • Tanggal Permohonan: ${parentDoc.tanggal_permohonan}` : ''}
+                  {parentDoc.unit_kerja ? ` • Unit: ${parentDoc.unit_kerja}` : ''}
+                </p>
+              )}
             </div>
           </div>
 
-          {parentDoc.id && (
+          {parentDoc?.id && (
             <button
               type="button"
               onClick={() => navigate(`/pemusnahan/${parentDoc.id}`)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-blue-300 text-xs font-bold text-blue-800 hover:bg-blue-100 transition shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-blue-300 text-xs font-bold text-blue-800 hover:bg-blue-100 transition shadow-2xs cursor-pointer"
             >
-              <span>Lihat DSP-01</span>
+              <span>Lihat Permohonan</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
           )}
