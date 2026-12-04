@@ -250,11 +250,18 @@ export default function BaPemusnahanFormPage({ user }) {
     setIsImportModalOpen(true);
     setIsLoadingDsp01(true);
     try {
-      const res = await api.getDocuments({ type: 'dsp01' }).catch(() => null);
-      if (res?.data && res.data.length > 0) {
-        setApprovedDsp01List(res.data);
+      // 1. Request ke backend dengan query filter status=approved
+      const res = await api.getDocuments({ type: 'dsp01', status: 'approved' }).catch(() => null);
+      
+      // 2. Filter secara ketat di sisi klien agar hanya dokumen berstatus 'approved' yang tampil
+      const apiApproved = (res?.data || []).filter(
+        (doc) => (doc.status || '').toLowerCase() === 'approved'
+      );
+
+      if (apiApproved.length > 0) {
+        setApprovedDsp01List(apiApproved);
       } else {
-        // Fallback sample approved DSP-01
+        // Fallback sample approved DSP-01 (hanya jika data backend kosong/offline)
         setApprovedDsp01List([
           {
             id: 1,
@@ -290,14 +297,17 @@ export default function BaPemusnahanFormPage({ user }) {
   };
 
   const handleSelectDsp01 = (dspDoc) => {
+    const docData = dspDoc.data || {};
+    const rawItems = dspDoc.items || docData.items || [];
+
     setFormData(prev => ({
       ...prev,
-      nomor_referensi: dspDoc.number || `PMH/000${dspDoc.id}/X/2026`,
-      business_area: dspDoc.requester_unit || prev.business_area,
+      nomor_referensi: dspDoc.number || dspDoc.nomor || `PMH/000${dspDoc.id}/X/2026`,
+      business_area: docData.unit_kerja || dspDoc.requester_unit || docData.business_area || prev.business_area,
     }));
 
-    if (dspDoc.items && dspDoc.items.length > 0) {
-      const mappedItems = dspDoc.items.map((it, idx) => ({
+    if (rawItems.length > 0) {
+      const mappedItems = rawItems.map((it, idx) => ({
         id: Date.now() + idx,
         nama_aset: it.nama_aset || it.nama || 'Aset TI Terkait',
         jenis_aset: normalizeJenisAset(it.jenis_aset || it.kategori || it.jenis),
@@ -311,7 +321,7 @@ export default function BaPemusnahanFormPage({ user }) {
     }
 
     setIsImportModalOpen(false);
-    showToast(`Data aset berhasil diimpor dari Permohonan Pemusnahan ${dspDoc.number}`);
+    showToast(`Data aset berhasil diimpor dari Permohonan Pemusnahan ${dspDoc.number || ''}`);
   };
 
   // Build Payload according to Backend Schema

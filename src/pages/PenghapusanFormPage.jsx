@@ -279,8 +279,37 @@ export default function PenghapusanFormPage({ user }) {
     setIsImportModalOpen(true);
     setIsLoadingDsp02(true);
     try {
-      const res = await api.getDocuments({ type: 'dsp02' }).catch(() => null);
-      setDsp02List(res?.data || []);
+      // 1. Request ke backend dengan filter status=approved
+      const res = await api.getDocuments({ type: 'dsp02', status: 'approved' }).catch(() => null);
+
+      // 2. Filter secara ketat di sisi frontend agar hanya dokumen berstatus 'approved' yang tampil
+      const apiApproved = (res?.data || []).filter(
+        (doc) => (doc.status || '').toLowerCase() === 'approved'
+      );
+
+      if (apiApproved.length > 0) {
+        setDsp02List(apiApproved);
+      } else {
+        // Fallback sample data DSP-02 yang berstatus approved jika backend belum ada/offline
+        setDsp02List([
+          {
+            id: 101,
+            number: 'BA-PMS/TI/DAOP1/10-2026/0014',
+            status: 'approved',
+            data: {
+              nomor_referensi: 'PMH/0001/X/2026',
+              business_area: 'DAOP 1 Jakarta',
+              lokasi: 'Workshop TI Balai Yasa Manggarai',
+              items: [
+                { nama_aset: 'Batch: 12 Unit Server & Storage Rusak Total', id_aset: '104-KAI-SRV-2018', jumlah: 12, satuan: 'Unit', metode_pemusnahan: 'Penghancuran Fisik', keterangan: 'Kondisi rusak total' },
+              ]
+            },
+            items: [
+              { nama_aset: 'Batch: 12 Unit Server & Storage Rusak Total', id_aset: '104-KAI-SRV-2018', jumlah: 12, satuan: 'Unit', metode_pemusnahan: 'Penghancuran Fisik', keterangan: 'Kondisi rusak total' },
+            ]
+          }
+        ]);
+      }
     } catch (err) {
       console.warn('Gagal mengambil daftar DSP-02:', err);
     } finally {
@@ -756,11 +785,10 @@ export default function PenghapusanFormPage({ user }) {
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label
-              className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
-                formData.status_kondisi === 'Dimusnahkan'
+              className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-all ${formData.status_kondisi === 'Dimusnahkan'
                   ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-500/20'
                   : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
-              }`}
+                }`}
             >
               <input
                 type="radio"
@@ -779,11 +807,10 @@ export default function PenghapusanFormPage({ user }) {
             </label>
 
             <label
-              className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
-                formData.status_kondisi === 'Tidak Layak-Rusak'
+              className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-all ${formData.status_kondisi === 'Tidak Layak-Rusak'
                   ? 'border-amber-500 bg-amber-50/50 ring-2 ring-amber-500/20'
                   : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
-              }`}
+                }`}
             >
               <input
                 type="radio"
@@ -1263,7 +1290,7 @@ export default function PenghapusanFormPage({ user }) {
                   <Sparkles className="w-4 h-4 text-emerald-400" />
                   <span>Impor dari Berita Acara Pemusnahan (DSP-02)</span>
                 </h3>
-                <p className="text-xs text-slate-300 mt-0.5">Pilih dokumen berita acara pemusnahan yang mendasari penghapusan ini</p>
+                <p className="text-xs text-slate-300 mt-0.5">Hanya menampilkan dokumen Berita Acara yang telah disetujui (Approved).</p>
               </div>
               <button
                 type="button"
