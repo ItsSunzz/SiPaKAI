@@ -107,8 +107,13 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           inventory_code:
             firstItem?.id_aset ||
             firstItem?.no_inventaris ||
+            firstItem?.code ||
+            firstItem?.kode_aset ||
+            firstItem?.snapshot_aset?.code ||
+            firstItem?.asset_snapshot?.code ||
             doc.data?.id_aset ||
-            `AST-KAI-${doc.id}`,
+            doc.data?.no_inventaris ||
+            `IT-${doc.id}`,
           type: 'dsp02',
           category_label:
             itemsArr.length > 1

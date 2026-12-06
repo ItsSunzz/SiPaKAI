@@ -12,6 +12,106 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 
+export function extractInventoryCode(item, fallback = '') {
+  if (!item || typeof item !== 'object') return fallback;
+
+  const candidates = [
+    item.no_inventaris,
+    item.nomor_inventaris,
+    item.id_aset,
+    item.kode_aset,
+    item.inventory_code,
+    item.code,
+    item.ci_id,
+    item.asset?.no_inventaris,
+    item.asset?.id_aset,
+    item.asset?.inventory_code,
+    item.asset?.code,
+    item.snapshot_aset?.no_inventaris,
+    item.snapshot_aset?.id_aset,
+    item.snapshot_aset?.inventory_code,
+    item.snapshot_aset?.code,
+    item.asset_snapshot?.no_inventaris,
+    item.asset_snapshot?.id_aset,
+    item.asset_snapshot?.inventory_code,
+    item.asset_snapshot?.code,
+    item.sn,
+    item.serial_number,
+    item.serial_nomor,
+  ];
+
+  for (const val of candidates) {
+    if (val !== undefined && val !== null) {
+      const str = String(val).trim();
+      if (str !== '' && str !== '-') {
+        return str;
+      }
+    }
+  }
+
+  return fallback;
+}
+
+export function pickNonEmptyItems(...candidates) {
+  for (const arr of candidates) {
+    if (Array.isArray(arr) && arr.length > 0) {
+      return arr;
+    }
+  }
+  return [];
+}
+
+export function normalizeJenisAset(val) {
+  if (!val) return 'Fisik';
+  const str = String(val).toLowerCase();
+  if (str.includes('jaringan') || str.includes('network')) return 'Jaringan';
+  if (str.includes('hc') || str.includes('hardcopy')) return 'Informasi HC';
+  if (str.includes('sc') || str.includes('softcopy')) return 'Informasi SC';
+  if (
+    str.includes('informasi') ||
+    str.includes('software') ||
+    str.includes('lisensi') ||
+    str.includes('aplikasi')
+  ) {
+    return 'Informasi';
+  }
+  return 'Fisik';
+}
+
+export function mapPulledItemToBaItem(it, idx = 0) {
+  const realCode = extractInventoryCode(it, '');
+  return {
+    id: Date.now() + idx,
+    nama_aset:
+      it.nama_aset ||
+      it.nama_barang ||
+      it.nama ||
+      it.asset?.name ||
+      it.snapshot_aset?.name ||
+      it.asset_snapshot?.name ||
+      'Aset TI Terkait',
+    jenis_aset: normalizeJenisAset(
+      it.jenis_aset ||
+      it.kategori ||
+      it.jenis ||
+      it.asset?.type ||
+      it.snapshot_aset?.type ||
+      it.asset_snapshot?.type
+    ),
+    id_aset: realCode,
+    jumlah: Number(it.jumlah) || 1,
+    satuan: it.satuan || 'Unit',
+    metode_pemusnahan: it.metode_pemusnahan || 'Penghancuran fisik',
+    keterangan:
+      it.keterangan ||
+      it.alasan_pemusnahan ||
+      it.alasan ||
+      (it.source_doc_number
+        ? `Dimusnahkan sesuai Permohonan ${it.source_doc_number}`
+        : 'Dimusnahkan sesuai persetujuan DSP-01'),
+  };
+}
+
 // Aturan Urutan Proses Resmi (Tidak Boleh Melompati Tahapan):
 // 1. Berita Acara Pemusnahan (dsp02) HANYA menarik dari Permohonan Pemusnahan (dsp01) yang sudah Approved.
 // 2. Penghapusan Aset (dsp03) HANYA menarik dari Berita Acara Pemusnahan (dsp02) yang sudah Approved (TIDAK BOLEH menarik langsung dari dsp01).
@@ -110,22 +210,22 @@ export default function Dsp01PullModal({
             const num = String(d.number || d.no_dokumen || '').toLowerCase();
             const req = String(
               d.nama_pemohon ||
-                d.requester_name ||
-                d.requester?.name ||
-                d.data?.nama_pemohon ||
-                d.data?.nama_pelaksana ||
-                d.data?.penyerah?.nama ||
-                d.data?.penerima?.nama ||
-                ''
+              d.requester_name ||
+              d.requester?.name ||
+              d.data?.nama_pemohon ||
+              d.data?.nama_pelaksana ||
+              d.data?.penyerah?.nama ||
+              d.data?.penerima?.nama ||
+              ''
             ).toLowerCase();
             const unit = String(
               d.unit_kerja ||
-                d.requester_unit ||
-                d.requester?.unit_kerja ||
-                d.data?.unit_kerja ||
-                d.data?.lokasi ||
-                d.data?.business_area ||
-                ''
+              d.requester_unit ||
+              d.requester?.unit_kerja ||
+              d.data?.unit_kerja ||
+              d.data?.lokasi ||
+              d.data?.business_area ||
+              ''
             ).toLowerCase();
             return num.includes(lowerQ) || req.includes(lowerQ) || unit.includes(lowerQ);
           });
@@ -135,7 +235,7 @@ export default function Dsp01PullModal({
       } catch (err) {
         setErrorMsg(
           err.message ||
-            `Gagal memuat daftar dokumen ${enforcedSourceType.toUpperCase()} yang telah disetujui.`
+          `Gagal memuat daftar dokumen ${enforcedSourceType.toUpperCase()} yang telah disetujui.`
         );
         setDocList([]);
       } finally {
@@ -216,14 +316,17 @@ export default function Dsp01PullModal({
     }
 
     const headerData = prefill?.data || prefill?.header || pulledDoc?.data || {};
-    const rawItems =
-      prefill?.items ||
-      headerData?.items ||
-      headerData?.accounts ||
-      pulledDoc?.items ||
-      pulledDoc?.data?.items ||
-      pulledDoc?.data?.accounts ||
-      [];
+    const rawItems = pickNonEmptyItems(
+      prefill?.items,
+      prefill?.data?.items,
+      headerData?.items,
+      headerData?.accounts,
+      pulledDoc?.items,
+      pulledDoc?.data?.items,
+      pulledDoc?.data?.accounts,
+      doc?.items,
+      doc?.data?.items
+    );
 
     const docNumber =
       doc.number ||
@@ -527,18 +630,17 @@ export default function Dsp01PullModal({
                   (Array.isArray(doc.items)
                     ? doc.items.length
                     : Array.isArray(doc.data?.items)
-                    ? doc.data.items.length
-                    : Array.isArray(doc.data?.accounts)
-                    ? doc.data.accounts.length
-                    : 1);
+                      ? doc.data.items.length
+                      : Array.isArray(doc.data?.accounts)
+                        ? doc.data.accounts.length
+                        : 1);
 
                 return (
                   <div
                     key={doc.id}
                     onClick={() => allowMultiple && toggleSelectDoc(doc.id)}
-                    className={`p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      allowMultiple ? 'cursor-pointer' : ''
-                    } ${isSelected ? 'bg-orange-50/70 hover:bg-orange-50' : 'hover:bg-blue-50/40'}`}
+                    className={`p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${allowMultiple ? 'cursor-pointer' : ''
+                      } ${isSelected ? 'bg-orange-50/70 hover:bg-orange-50' : 'hover:bg-blue-50/40'}`}
                   >
                     <div className="flex items-start gap-3">
                       {allowMultiple && (
