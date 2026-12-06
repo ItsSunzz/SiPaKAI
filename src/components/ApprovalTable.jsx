@@ -201,20 +201,22 @@ export default function ApprovalTable({
                     </td>
 
                     <td className="py-3.5 px-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => onReviewDocument(doc)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#96380c] hover:bg-[#802f0a] text-white text-xs font-semibold shadow-xs transition-colors"
+                          title="Review & Setujui"
+                          aria-label="Review & Setujui"
+                          className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#96380c] hover:bg-[#802f0a] text-white shadow-xs transition-colors cursor-pointer"
                         >
-                          <CheckSquare className="w-3.5 h-3.5" />
-                          <span>Review & Setujui</span>
+                          <CheckSquare className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onViewDocument(doc)}
-                          aria-label="Lihat detail berkas"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                          title="Lihat Detail Berkas"
+                          aria-label="Lihat Detail Berkas"
+                          className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 transition-colors cursor-pointer"
                         >
                           <Eye className="w-4 h-4" />
                         </button>

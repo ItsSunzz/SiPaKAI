@@ -21,6 +21,23 @@ import { api } from '../services/api';
 import DocumentImportActions from '../components/DocumentImportActions';
 import ModuleTabHeader from '../components/ModuleTabHeader';
 
+// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+const isFullyApprovedDoc = (doc) => {
+  const st = String(doc?.status || '').toLowerCase();
+  const statusApproved =
+    st === 'approved' ||
+    st === 'signed' ||
+    st === 'selesai' ||
+    Boolean(doc?.second_party_signed);
+  if (!statusApproved) return false;
+  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
+    return doc.verification_steps.every(
+      (step) => String(step.status || '').toLowerCase() === 'approved'
+    );
+  }
+  return true;
+};
+
 export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -94,21 +111,25 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
               doc.category_label || doc.inventory_code || 'Serah Terima Aset TI';
           }
 
-          const isApprovedOrSigned =
-            doc.status === 'approved' || doc.second_party_signed;
+          const fullyApproved = isFullyApprovedDoc(doc);
           const mergedRefs = Array.isArray(docData.merged_references)
             ? docData.merged_references
             : [];
-          const isBeritaAcaraArchived = Boolean(
-            isApprovedOrSigned || docData.is_berita_acara || mergedRefs.length > 0
-          );
+          const rawStatus = String(doc.status || '').toLowerCase();
+          const normalizedStatus = fullyApproved
+            ? 'approved'
+            : rawStatus === 'draft' || rawStatus === 'draf'
+            ? 'draft'
+            : rawStatus === 'rejected' || rawStatus === 'ditolak'
+            ? 'rejected'
+            : 'in_review';
 
-          let statusText = 'Menunggu Tanda Tangan';
-          if (isApprovedOrSigned) {
-            statusText = 'Disetujui Penuh (Sah)';
-          } else if (doc.status === 'rejected') {
-            statusText = 'Ditolak / Batal';
-          } else if (doc.status === 'draft') {
+          let statusText = 'Menunggu Persetujuan / TTD';
+          if (fullyApproved) {
+            statusText = 'Disetujui Semua Verifikator (Diarsipkan)';
+          } else if (normalizedStatus === 'rejected') {
+            statusText = 'Ditolak / Revisi';
+          } else if (normalizedStatus === 'draft') {
             statusText = 'Draf Pengajuan';
           }
 
@@ -119,7 +140,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
           const canSign =
             typeof doc.can_verify === 'boolean'
               ? doc.can_verify
-              : (doc.status === 'in_review' || !doc.status) &&
+              : normalizedStatus === 'in_review' &&
                 (isAdminOrSuper || isUserPenyerah || !isUserCreator);
 
           return {
@@ -132,7 +153,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                 ? mergedRefs.join(', ')
                 : docData.nomor_referensi || '-',
             merged_count: mergedRefs.length || 1,
-            is_berita_acara_archive: isBeritaAcaraArchived,
+            is_fully_approved: fullyApproved,
             inventory_code:
               doc.items?.[0]?.no_inventaris ||
               docData.no_inventaris ||
@@ -167,7 +188,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
             penerima_name: penerima.nama || 'Penerima Barang',
             penerima_unit:
               penerima.nama_unit || docData.wilayah || 'Daop 6 Yogyakarta',
-            status: isApprovedOrSigned ? 'approved' : doc.status || 'in_review',
+            status: normalizedStatus,
             status_label: statusText,
             can_sign: canSign,
             can_verify: doc.can_verify,
@@ -191,13 +212,14 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
     fetchDocs();
   }, []);
 
-  // Tab datasets:
-  // Tab 1 (Daftar Permohonan): di Berita Acara BAST, Tab Daftar Permohonan HANYA menampilkan permohonan yang sudah berstatus APPROVED
-  // Tab 2 (Daftar Arsip Berita Acara): menampilkan seluruh berkas & arsip berita acara serah terima barang
-  const permohonanDocs = documents.filter((d) => d.status === 'approved');
-  const arsipBaDocs = documents;
+  // Pemisahan tab seragam di seluruh modul:
+  // Tab 1 (Daftar Permohonan): dokumen yang BELUM selesai disetujui semua verifikator
+  // Tab 2 (Daftar Arsip Berita Acara): dokumen yang SUDAH disetujui semua verifikator
+  const permohonanInProgressDocs = documents.filter((d) => !d.is_fully_approved);
+  const arsipApprovedDocs = documents.filter((d) => d.is_fully_approved);
 
-  const activeDataset = activeTab === 'permohonan' ? permohonanDocs : arsipBaDocs;
+  const activeDataset =
+    activeTab === 'permohonan' ? permohonanInProgressDocs : arsipApprovedDocs;
 
   // Filtered documents
   const filteredDocuments = activeDataset.filter((doc) => {
@@ -213,10 +235,14 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
       doc.category_label?.toLowerCase().includes(q);
 
     const matchStatus =
-      statusFilter === 'all' ||
-      doc.status === statusFilter ||
-      (statusFilter === 'draft' &&
-        (doc.status === 'draft' || doc.status === 'draf'));
+      activeTab === 'arsip'
+        ? true
+        : statusFilter === 'all' ||
+          doc.status === statusFilter ||
+          (statusFilter === 'draft' &&
+            (doc.status === 'draft' || doc.status === 'draf')) ||
+          (statusFilter === 'in_review' &&
+            (doc.status === 'in_review' || doc.status === 'pending'));
     const matchUnit =
       unitFilter === 'all' ||
       doc.penyerah_unit?.toLowerCase().includes(unitFilter.toLowerCase()) ||
@@ -225,18 +251,18 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
     return matchQuery && matchStatus && matchUnit;
   });
 
-  // Dynamic metrics for current tab
-  const totalCount = activeDataset.length;
-  const pendingCount = activeDataset.filter((d) => d.status === 'in_review').length;
-  const approvedCount = activeDataset.filter((d) => d.status === 'approved').length;
-  const rejectedCount = activeDataset.filter((d) => d.status === 'rejected').length;
-  const draftCount = activeDataset.filter(
+  // Overall module metrics
+  const totalCount = documents.length;
+  const pendingCount = permohonanInProgressDocs.filter(
+    (d) => d.status === 'in_review' || d.status === 'pending'
+  ).length;
+  const approvedCount = arsipApprovedDocs.length;
+  const rejectedCount = permohonanInProgressDocs.filter(
+    (d) => d.status === 'rejected'
+  ).length;
+  const draftCount = permohonanInProgressDocs.filter(
     (d) => d.status === 'draft' || d.status === 'draf'
   ).length;
-
-  const approvedPermohonanList = permohonanDocs.filter(
-    (d) => d.status === 'approved'
-  );
 
   const toggleSelectPermohonan = (docId) => {
     setSelectedPermohonanIds((prev) =>
@@ -246,7 +272,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
 
   const handleCreateMergedBeritaAcara = () => {
     if (selectedPermohonanIds.length > 0) {
-      const chosenDocs = permohonanDocs.filter((d) =>
+      const chosenDocs = arsipApprovedDocs.filter((d) =>
         selectedPermohonanIds.includes(d.id)
       );
       navigate(
@@ -286,14 +312,14 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
             Serah Terima (BAST) Barang
             <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-xs font-semibold rounded-md border border-blue-200">
               {activeTab === 'permohonan'
-                ? 'HO-01 • PERMOHONAN SERAH TERIMA BARANG'
-                : 'HO-01 • ARSIP BERITA ACARA SERAH TERIMA BARANG'}
+                ? 'HO-01 • DAFTAR BAST BARANG'
+                : 'HO-01 • DAFTAR ARSIP BAST BARANG'}
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             {activeTab === 'permohonan'
-              ? 'Tab 1: Daftar Permohonan Serah Terima Barang TI (HO-01). Pilih beberapa permohonan yang disetujui untuk digabungkan ke dalam satu Berita Acara.'
-              : 'Tab 2: Daftar Arsip Berita Acara Serah Terima Barang (HO-01) yang telah dibuat, disahkan dua pihak, dan diarsipkan.'}
+              ? 'Tab 1: Daftar BAST Barang (HO-01) yang belum selesai disetujui oleh semua verifikator.'
+              : 'Tab 2: Daftar Arsip BAST Barang (HO-01) yang telah disetujui penuh oleh semua verifikator. Centang beberapa dokumen untuk digabung ke satu Berita Acara.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -350,45 +376,48 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
           setActiveTab(tab);
           setStatusFilter('all');
         }}
-        permohonanCount={permohonanDocs.length}
-        arsipCount={arsipBaDocs.length}
-        approvedPermohonanCount={approvedPermohonanList.length}
+        permohonanCount={permohonanInProgressDocs.length}
+        arsipCount={arsipApprovedDocs.length}
+        approvedPermohonanCount={arsipApprovedDocs.length}
         selectedApprovedCount={selectedPermohonanIds.length}
         onCreateMergedBa={handleCreateMergedBeritaAcara}
         onClearSelection={() => setSelectedPermohonanIds([])}
-        moduleName="Serah Terima Barang (HO-01)"
-        permohonanLabel="Daftar Permohonan (Disetujui)"
-        arsipLabel="Daftar Arsip Berita Acara"
+        moduleName="BAST Barang (HO-01)"
+        permohonanLabel="Daftar BAST Barang"
+        arsipLabel="Daftar Arsip BAST Barang"
       />
 
       {/* 4 Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div
-          onClick={() => setStatusFilter('all')}
+          onClick={() => {
+            setStatusFilter('all');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all'
+            statusFilter === 'all' && activeTab === 'permohonan'
               ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
               : 'border-slate-200 hover:border-slate-300'
           }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              {activeTab === 'permohonan'
-                ? 'TOTAL PERMOHONAN'
-                : 'TOTAL ARSIP BERITA ACARA'}
+              TOTAL DOKUMEN
             </p>
             <FileText className="w-5 h-5 text-slate-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-[#0b2046]">{totalCount}</h3>
-            <span className="text-xs text-slate-500 font-medium">Berkas Dokumen</span>
+            <span className="text-xs text-slate-500 font-medium">Berkas HO-01</span>
           </div>
         </div>
 
         <div
-          onClick={() => setStatusFilter('in_review')}
+          onClick={() => {
+            setActiveTab('permohonan');
+            setStatusFilter('in_review');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'in_review'
+            activeTab === 'permohonan' && statusFilter === 'in_review'
               ? 'border-orange-500 ring-1 ring-orange-500/30'
               : 'border-orange-200 hover:border-orange-300'
           }`}
@@ -404,24 +433,25 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-orange-600">{pendingCount}</h3>
             <span className="text-xs text-orange-700/80 font-medium">
-              Perlu Tanda Tangan
+              Tab Permohonan
             </span>
           </div>
         </div>
 
         <div
-          onClick={() => setStatusFilter('approved')}
+          onClick={() => {
+            setActiveTab('arsip');
+            setStatusFilter('all');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'approved'
+            activeTab === 'arsip'
               ? 'border-emerald-500 ring-1 ring-emerald-500/30'
               : 'border-emerald-200 hover:border-emerald-300'
           }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              {activeTab === 'permohonan'
-                ? 'DISETUJUI (SIAP BA)'
-                : 'DISAHKAN & DIARSIPKAN'}
+              DISETUJUI / ARSIP
             </p>
             <CheckCircle className="w-5 h-5 text-emerald-500" />
           </div>
@@ -430,15 +460,18 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
               {approvedCount}
             </h3>
             <span className="text-xs text-emerald-700/80 font-medium">
-              Disetujui Penuh
+              Tab Arsip
             </span>
           </div>
         </div>
 
         <div
-          onClick={() => setStatusFilter('rejected')}
+          onClick={() => {
+            setActiveTab('permohonan');
+            setStatusFilter('rejected');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'rejected'
+            activeTab === 'permohonan' && statusFilter === 'rejected'
               ? 'border-rose-500 ring-1 ring-rose-500/30'
               : 'border-rose-200 hover:border-rose-300'
           }`}
@@ -452,7 +485,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-rose-600">{rejectedCount}</h3>
             <span className="text-xs text-rose-700/80 font-medium">
-              Dokumen Ditolak
+              Tab Permohonan
             </span>
           </div>
         </div>
@@ -475,19 +508,20 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
           />
         </div>
         <div className="flex flex-wrap gap-3">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
-          >
-            <option value="all">Semua Status Verifikasi</option>
-            <option value="draft">
-              Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
-            </option>
-            <option value="in_review">Menunggu Persetujuan</option>
-            <option value="approved">Disetujui Penuh</option>
-            <option value="rejected">Ditolak / Revisi</option>
-          </select>
+          {activeTab === 'permohonan' && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
+            >
+              <option value="all">Semua Status Proses</option>
+              <option value="draft">
+                Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
+              </option>
+              <option value="in_review">Menunggu Persetujuan</option>
+              <option value="rejected">Ditolak / Revisi</option>
+            </select>
+          )}
 
           <select
             value={unitFilter}
@@ -523,10 +557,10 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
         <table className="w-full text-left text-xs whitespace-nowrap min-w-[920px]">
           <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-600 font-bold tracking-wider">
             <tr>
-              {activeTab === 'permohonan' && (
+              {activeTab === 'arsip' && (
                 <th
                   className="px-4 py-3.5 w-10 text-center"
-                  title="Pilih permohonan disetujui untuk digabung ke Berita Acara"
+                  title="Pilih dokumen arsip yang telah disetujui untuk digabung ke Berita Acara"
                 >
                   GABUNG BA
                 </th>
@@ -549,7 +583,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
             {isLoading ? (
               <tr>
                 <td
-                  colSpan={activeTab === 'permohonan' ? 9 : 8}
+                  colSpan={activeTab === 'arsip' ? 9 : 8}
                   className="px-6 py-12 text-center text-slate-400"
                 >
                   <div className="flex items-center justify-center gap-2">
@@ -561,14 +595,14 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
             ) : filteredDocuments.length === 0 ? (
               <tr>
                 <td
-                  colSpan={activeTab === 'permohonan' ? 9 : 8}
+                  colSpan={activeTab === 'arsip' ? 9 : 8}
                   className="px-6 py-12 text-center text-slate-400"
                 >
                   <AlertCircle className="w-6 h-6 mx-auto mb-1 text-slate-300" />
                   <span>
                     {activeTab === 'permohonan'
-                      ? 'Tidak ada data permohonan BAST Barang yang sesuai filter.'
-                      : 'Belum ada arsip berita acara BAST Barang yang sesuai filter.'}
+                      ? 'Tidak ada permohonan BAST Barang yang sedang dalam proses verifikasi.'
+                      : 'Belum ada dokumen BAST Barang yang selesai disetujui semua verifikator di Daftar Arsip.'}
                   </span>
                 </td>
               </tr>
@@ -576,8 +610,9 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
               filteredDocuments.map((doc, idx) => {
                 const isDraft =
                   doc.status === 'draft' || doc.status === 'draf';
-                const isPending = doc.status === 'in_review';
-                const isApproved = doc.status === 'approved';
+                const isPending =
+                  doc.status === 'in_review' || doc.status === 'pending';
+                const isApproved = Boolean(doc.is_fully_approved);
                 const isRejected = doc.status === 'rejected';
                 const isSelectedForBa = selectedPermohonanIds.includes(doc.id);
 
@@ -590,29 +625,20 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                         : 'hover:bg-slate-50/70'
                     }`}
                   >
-                    {activeTab === 'permohonan' && (
+                    {activeTab === 'arsip' && (
                       <td className="px-4 py-3.5 text-center">
-                        {isApproved ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleSelectPermohonan(doc.id)}
-                            className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
-                            title="Centang untuk menggabungkan permohonan ini ke dalam satu Berita Acara"
-                          >
-                            {isSelectedForBa ? (
-                              <CheckSquare className="w-4 h-4 text-[#f05a22]" />
-                            ) : (
-                              <Square className="w-4 h-4" />
-                            )}
-                          </button>
-                        ) : (
-                          <span
-                            className="text-[10px] text-slate-300"
-                            title="Hanya permohonan yang telah disetujui penuh yang dapat digabung ke Berita Acara"
-                          >
-                            —
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectPermohonan(doc.id)}
+                          className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
+                          title="Centang untuk menggabungkan dokumen ini ke dalam satu Berita Acara"
+                        >
+                          {isSelectedForBa ? (
+                            <CheckSquare className="w-4 h-4 text-[#f05a22]" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
                       </td>
                     )}
 
@@ -725,7 +751,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
 
                     <td className="px-5 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
-                        {activeTab === 'permohonan' && isApproved && (
+                        {activeTab === 'arsip' && isApproved && (
                           <button
                             type="button"
                             onClick={() =>
@@ -734,11 +760,11 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                                 { state: { mergedDocs: [doc] } }
                               )
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-all cursor-pointer"
-                            title="Buat Berita Acara Gabungan dari permohonan ini"
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-all cursor-pointer"
+                            title="Gabung ke Berita Acara"
+                            aria-label="Gabung ke Berita Acara"
                           >
-                            <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Buat BA</span>
+                            <Layers className="w-4 h-4" />
                           </button>
                         )}
 
@@ -749,17 +775,20 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                               onClick={() =>
                                 navigate(`/bast-barang/${doc.id}/edit`)
                               }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer bg-[#f05a22] hover:bg-[#d94a18] text-white"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg transition-all shadow-xs cursor-pointer bg-[#f05a22] hover:bg-[#d94a18] text-white"
+                              title="Edit Draf"
+                              aria-label="Edit Draf"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Edit Draf</span>
+                              <Edit3 className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleOpenDetail(doc)}
-                              className="inline-flex items-center p-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                              title="Lihat Detail"
+                              aria-label="Lihat Detail"
                             >
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <Eye className="w-4 h-4 text-slate-600" />
                             </button>
                           </>
                         ) : isRejected &&
@@ -772,39 +801,38 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                               onClick={() =>
                                 navigate(`/bast-barang/${doc.id}/revisi`)
                               }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer bg-rose-600 hover:bg-rose-700 text-white"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg transition-all shadow-xs cursor-pointer bg-rose-600 hover:bg-rose-700 text-white"
+                              title="Revisi Dokumen"
+                              aria-label="Revisi Dokumen"
                             >
-                              <FileEdit className="w-3.5 h-3.5" />
-                              <span>Revisi</span>
+                              <FileEdit className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleOpenDetail(doc)}
-                              className="inline-flex items-center p-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                              title="Lihat Detail"
+                              aria-label="Lihat Detail"
                             >
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <Eye className="w-4 h-4 text-slate-600" />
                             </button>
                           </>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleOpenDetail(doc)}
-                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer ${
+                            className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-all shadow-xs cursor-pointer ${
                               doc.can_sign && isPending
                                 ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                             }`}
+                            title={doc.can_sign && isPending ? 'Review & TTD' : 'Lihat Detail'}
+                            aria-label={doc.can_sign && isPending ? 'Review & TTD' : 'Lihat Detail'}
                           >
                             {doc.can_sign && isPending ? (
-                              <>
-                                <CheckSquare className="w-3.5 h-3.5" />
-                                <span>Review &amp; TTD</span>
-                              </>
+                              <CheckSquare className="w-4 h-4" />
                             ) : (
-                              <>
-                                <Eye className="w-3.5 h-3.5 text-slate-500" />
-                                <span>Lihat Detail</span>
-                              </>
+                              <Eye className="w-4 h-4 text-slate-600" />
                             )}
                           </button>
                         )}
