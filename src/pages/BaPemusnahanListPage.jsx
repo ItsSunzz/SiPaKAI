@@ -22,6 +22,7 @@ import {
 import { api } from '../services/api';
 import DocumentImportActions from '../components/DocumentImportActions';
 import ModuleTabHeader from '../components/ModuleTabHeader';
+import Dsp01PullModal, { extractInventoryCode } from '../components/Dsp01PullModal';
 
 export default function BaPemusnahanListPage({ user }) {
   const navigate = useNavigate();
@@ -43,6 +44,7 @@ export default function BaPemusnahanListPage({ user }) {
 
   const [approvedPermohonanDocs, setApprovedPermohonanDocs] = useState([]);
   const [baDocs, setBaDocs] = useState([]);
+  const [isDsp01PullOpen, setIsDsp01PullOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -66,7 +68,9 @@ export default function BaPemusnahanListPage({ user }) {
     setIsLoading(true);
     try {
       const [resDsp01, resDsp02] = await Promise.all([
-        api.getDocuments({ type: 'dsp01', status: 'approved' }).catch(() => ({ data: [] })),
+        api.getApprovedDsp01({ target_type: 'dsp02' }).catch(() =>
+          api.getDocuments({ type: 'dsp01', status: 'approved' }).catch(() => ({ data: [] }))
+        ),
         api.getDocuments({ type: 'dsp02' }).catch(() => ({ data: [] })),
       ]);
 
@@ -79,13 +83,18 @@ export default function BaPemusnahanListPage({ user }) {
 
       const mapped01 = strictlyApproved01.map((doc) => {
         const rawDoc = doc.data || {};
+        const prefillData = doc.dsp02_prefill?.data || {};
         const docNum = doc.number || doc.nomor || `PMH/000${doc.id}/X/2026`;
-        const itemsArr = doc.items || rawDoc.items || [];
+        const itemsArr =
+          (Array.isArray(doc.dsp02_prefill?.items) && doc.dsp02_prefill.items.length > 0
+            ? doc.dsp02_prefill.items
+            : null) ||
+          (Array.isArray(doc.items) && doc.items.length > 0 ? doc.items : null) ||
+          (Array.isArray(rawDoc.items) && rawDoc.items.length > 0 ? rawDoc.items : []);
         const firstItem = itemsArr[0];
         const assetSummary = firstItem?.nama_aset
-          ? `${firstItem.nama_aset}${
-              itemsArr.length > 1 ? ` (+${itemsArr.length - 1} item lainnya)` : ''
-            }`
+          ? `${firstItem.nama_aset}${itemsArr.length > 1 ? ` (+${itemsArr.length - 1} item lainnya)` : ''
+          }`
           : 'Permohonan Pemusnahan Aset TI';
 
         return {
@@ -94,10 +103,11 @@ export default function BaPemusnahanListPage({ user }) {
           id: doc.id,
           number: docNum,
           inventory_code:
-            firstItem?.id_aset ||
-            doc.data?.id_aset ||
-            doc.data?.no_inventaris ||
-            `AST-KAI-${doc.id}`,
+            extractInventoryCode(firstItem) ||
+            extractInventoryCode(prefillData) ||
+            extractInventoryCode(doc.data) ||
+            extractInventoryCode(doc) ||
+            '-',
           type: 'dsp01',
           category_label: assetSummary,
           total_items: itemsArr.length || 1,
@@ -184,14 +194,14 @@ export default function BaPemusnahanListPage({ user }) {
             mergedRefs.length > 0
               ? mergedRefs.join(', ')
               : doc.data?.nomor_referensi ||
-                doc.data?.nomor_dsp01 ||
-                `PMH/000${doc.id}/X/2026`,
+              doc.data?.nomor_dsp01 ||
+              `PMH/000${doc.id}/X/2026`,
           merged_count: mergedRefs.length || 1,
           inventory_code:
-            firstItem?.id_aset ||
-            firstItem?.no_inventaris ||
-            doc.data?.id_aset ||
-            `AST-KAI-${doc.id}`,
+            extractInventoryCode(firstItem) ||
+            extractInventoryCode(doc.data) ||
+            extractInventoryCode(doc) ||
+            '-',
           type: 'dsp02',
           category_label:
             itemsArr.length > 1
@@ -227,10 +237,10 @@ export default function BaPemusnahanListPage({ user }) {
             doc.status === 'approved'
               ? 'Disahkan & Diarsipkan (Sah TTE)'
               : doc.status === 'rejected'
-              ? 'Ditolak / Revisi'
-              : doc.status === 'draft'
-              ? 'Draf Berita Acara'
-              : stepLabel,
+                ? 'Ditolak / Revisi'
+                : doc.status === 'draft'
+                  ? 'Draf Berita Acara'
+                  : stepLabel,
         };
       });
       setBaDocs(mapped02);
@@ -263,12 +273,12 @@ export default function BaPemusnahanListPage({ user }) {
       activeTab === 'permohonan'
         ? doc.status === 'approved'
         : statusFilter === 'all' ||
-          doc.status === statusFilter ||
-          (statusFilter === 'draft' && (doc.status === 'draft' || doc.status === 'draf')) ||
-          (statusFilter === 'in_review' &&
-            (doc.status === 'in_review' || doc.status === 'pending')) ||
-          (statusFilter === 'rejected' &&
-            (doc.status === 'rejected' || doc.status === 'ditolak'));
+        doc.status === statusFilter ||
+        (statusFilter === 'draft' && (doc.status === 'draft' || doc.status === 'draf')) ||
+        (statusFilter === 'in_review' &&
+          (doc.status === 'in_review' || doc.status === 'pending')) ||
+        (statusFilter === 'rejected' &&
+          (doc.status === 'rejected' || doc.status === 'ditolak'));
 
     const matchUnit =
       unitFilter === 'all' ||
@@ -307,6 +317,19 @@ export default function BaPemusnahanListPage({ user }) {
     } else {
       navigate('/berita-acara-pemusnahan/create');
     }
+  };
+
+  const handleDsp01PullPrefill = (prefillResult) => {
+    const ids =
+      Array.isArray(prefillResult?.parentIds) && prefillResult.parentIds.length > 0
+        ? prefillResult.parentIds
+        : prefillResult?.parentId
+          ? [prefillResult.parentId]
+          : [];
+    const query = ids.length > 0 ? `?merge_ids=${ids.join(',')}` : '';
+    navigate(`/berita-acara-pemusnahan/create${query}`, {
+      state: { prefillResult },
+    });
   };
 
   const handleOpenReview = (doc) => {
@@ -357,25 +380,25 @@ export default function BaPemusnahanListPage({ user }) {
           items:
             doc.items && doc.items.length > 0
               ? doc.items.map((it) => ({
-                  nama_aset: it.nama_aset || doc.category_label,
-                  jenis_aset: it.jenis_aset || it.kategori || 'Fisik',
-                  id_aset: it.id_aset || it.no_inventaris || doc.inventory_code,
-                  jumlah: Number(it.jumlah) || 1,
-                  satuan: it.satuan || 'Unit',
-                  metode_pemusnahan: it.metode_pemusnahan || 'Penghancuran fisik',
-                  keterangan: it.keterangan || 'Dimusnahkan',
-                }))
+                nama_aset: it.nama_aset || doc.category_label,
+                jenis_aset: it.jenis_aset || it.kategori || 'Fisik',
+                id_aset: it.id_aset || it.no_inventaris || doc.inventory_code,
+                jumlah: Number(it.jumlah) || 1,
+                satuan: it.satuan || 'Unit',
+                metode_pemusnahan: it.metode_pemusnahan || 'Penghancuran fisik',
+                keterangan: it.keterangan || 'Dimusnahkan',
+              }))
               : [
-                  {
-                    nama_aset: doc.category_label || 'Aset TI Operasional',
-                    jenis_aset: 'Fisik',
-                    id_aset: doc.inventory_code || 'AST-KAI-01',
-                    jumlah: doc.total_items || 1,
-                    satuan: 'Unit',
-                    metode_pemusnahan: 'Penghancuran fisik',
-                    keterangan: 'Pemusnahan fisik tuntas',
-                  },
-                ],
+                {
+                  nama_aset: doc.category_label || 'Aset TI Operasional',
+                  jenis_aset: 'Fisik',
+                  id_aset: doc.inventory_code || 'AST-KAI-01',
+                  jumlah: doc.total_items || 1,
+                  satuan: 'Unit',
+                  metode_pemusnahan: 'Penghancuran fisik',
+                  keterangan: 'Pemusnahan fisik tuntas',
+                },
+              ],
         };
         blob = await api.previewPdf(payload);
       }
@@ -447,11 +470,19 @@ export default function BaPemusnahanListPage({ user }) {
             className="flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold hover:bg-slate-50 text-slate-700 transition-colors shadow-2xs cursor-pointer"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 text-slate-500 ${
-                isLoading ? 'animate-spin text-blue-600' : ''
-              }`}
+              className={`w-3.5 h-3.5 text-slate-500 ${isLoading ? 'animate-spin text-blue-600' : ''
+                }`}
             />
             <span>Segarkan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsDsp01PullOpen(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-[#0b2046] rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+            title="Tarik atau gabungkan Permohonan Pemusnahan (DSP-01) yang sudah Approved"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#f05a22]" />
+            <span>Tarik DSP-01 (Approved)</span>
           </button>
           <button
             type="button"
@@ -486,11 +517,10 @@ export default function BaPemusnahanListPage({ user }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div
           onClick={() => setStatusFilter('all')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all'
-              ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'all'
+            ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
+            : 'border-slate-200 hover:border-slate-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
@@ -510,11 +540,10 @@ export default function BaPemusnahanListPage({ user }) {
 
         <div
           onClick={() => activeTab === 'arsip' && setStatusFilter('in_review')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'in_review'
-              ? 'border-orange-500 ring-1 ring-orange-500/30'
-              : 'border-orange-200 hover:border-orange-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'in_review'
+            ? 'border-orange-500 ring-1 ring-orange-500/30'
+            : 'border-orange-200 hover:border-orange-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">
@@ -538,11 +567,10 @@ export default function BaPemusnahanListPage({ user }) {
 
         <div
           onClick={() => setStatusFilter('approved')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'approved'
-              ? 'border-emerald-500 ring-1 ring-emerald-500/30'
-              : 'border-emerald-200 hover:border-emerald-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'approved'
+            ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+            : 'border-emerald-200 hover:border-emerald-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
@@ -560,11 +588,10 @@ export default function BaPemusnahanListPage({ user }) {
 
         <div
           onClick={() => activeTab === 'arsip' && setStatusFilter('rejected')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'rejected'
-              ? 'border-rose-500 ring-1 ring-rose-500/30'
-              : 'border-rose-200 hover:border-rose-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'rejected'
+            ? 'border-rose-500 ring-1 ring-rose-500/30'
+            : 'border-rose-200 hover:border-rose-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-rose-700 uppercase tracking-wider">
@@ -709,11 +736,10 @@ export default function BaPemusnahanListPage({ user }) {
                 return (
                   <tr
                     key={doc.id || idx}
-                    className={`transition-colors ${
-                      isSelectedForBa
-                        ? 'bg-orange-50/60 hover:bg-orange-50'
-                        : 'hover:bg-slate-50/70'
-                    }`}
+                    className={`transition-colors ${isSelectedForBa
+                      ? 'bg-orange-50/60 hover:bg-orange-50'
+                      : 'hover:bg-slate-50/70'
+                      }`}
                   >
                     {activeTab === 'permohonan' && (
                       <td className="px-4 py-3.5 text-center">
@@ -756,11 +782,10 @@ export default function BaPemusnahanListPage({ user }) {
 
                     <td className="px-5 py-3.5">
                       <span
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded border ${
-                          activeTab === 'permohonan'
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-blue-50 text-[#0b2046] border-blue-200'
-                        }`}
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded border ${activeTab === 'permohonan'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-blue-50 text-[#0b2046] border-blue-200'
+                          }`}
                       >
                         {activeTab === 'permohonan'
                           ? 'DSP-01: Permohonan Approved'
@@ -773,7 +798,7 @@ export default function BaPemusnahanListPage({ user }) {
                         {doc.category_label || doc.inventory_code}
                       </div>
                       <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        Tag: {doc.inventory_code}
+                        Tag: {doc.inventory_code || '-'}
                       </div>
                     </td>
 
@@ -799,26 +824,24 @@ export default function BaPemusnahanListPage({ user }) {
 
                     <td className="px-5 py-3.5">
                       <span
-                        className={`px-2.5 py-1 text-[10px] font-bold rounded-full border inline-flex items-center gap-1.5 ${
-                          isPending
-                            ? 'bg-orange-50 text-orange-700 border-orange-200'
-                            : isApproved
+                        className={`px-2.5 py-1 text-[10px] font-bold rounded-full border inline-flex items-center gap-1.5 ${isPending
+                          ? 'bg-orange-50 text-orange-700 border-orange-200'
+                          : isApproved
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : isRejected
-                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
                       >
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            isPending
-                              ? 'bg-orange-500 animate-pulse'
-                              : isApproved
+                          className={`w-1.5 h-1.5 rounded-full ${isPending
+                            ? 'bg-orange-500 animate-pulse'
+                            : isApproved
                               ? 'bg-emerald-500'
                               : isRejected
-                              ? 'bg-rose-500'
-                              : 'bg-slate-400'
-                          }`}
+                                ? 'bg-rose-500'
+                                : 'bg-slate-400'
+                            }`}
                         ></span>
                         <span>{doc.status_label}</span>
                       </span>
@@ -882,10 +905,10 @@ export default function BaPemusnahanListPage({ user }) {
                                 doc.can_revise !== undefined
                                   ? doc.can_revise
                                   : isRejected &&
-                                      user &&
-                                      (String(doc.user_id || doc.requester?.id || '') ===
-                                        String(user.id) ||
-                                        isAdminOrSuper)
+                                  user &&
+                                  (String(doc.user_id || doc.requester?.id || '') ===
+                                    String(user.id) ||
+                                    isAdminOrSuper)
                               );
                               if (canRevise) {
                                 return (
@@ -905,20 +928,19 @@ export default function BaPemusnahanListPage({ user }) {
                                 doc.can_verify !== undefined
                                   ? doc.can_verify
                                   : isPending &&
-                                      (isAdminOrSuper ||
-                                        (user?.id &&
-                                          doc.penyetuju_id &&
-                                          Number(user.id) === Number(doc.penyetuju_id)))
+                                  (isAdminOrSuper ||
+                                    (user?.id &&
+                                      doc.penyetuju_id &&
+                                      Number(user.id) === Number(doc.penyetuju_id)))
                               );
                               return (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenReview(doc)}
-                                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer ${
-                                    canAct
-                                      ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
-                                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                                  }`}
+                                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer ${canAct
+                                    ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                                    }`}
                                 >
                                   {canAct ? (
                                     <>
@@ -966,9 +988,8 @@ export default function BaPemusnahanListPage({ user }) {
                 {previewPdfBlobUrl && (
                   <a
                     href={previewPdfBlobUrl}
-                    download={`BAP-DSP02-${
-                      previewDocTitle.replace(/[/\\?%*:|"<>]/g, '-') || 'Dokumen'
-                    }.pdf`}
+                    download={`BAP-DSP02-${previewDocTitle.replace(/[/\\?%*:|"<>]/g, '-') || 'Dokumen'
+                      }.pdf`}
                     className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1 shadow-xs transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -1009,6 +1030,17 @@ export default function BaPemusnahanListPage({ user }) {
           </div>
         </div>
       )}
+      {/* MODAL TARIK & GABUNGKAN DARI DSP-01 (APPROVED) */}
+      <Dsp01PullModal
+        isOpen={isDsp01PullOpen}
+        onClose={() => setIsDsp01PullOpen(false)}
+        targetType="dsp02"
+        sourceType="dsp01"
+        allowMultiple={true}
+        onSelectPrefill={handleDsp01PullPrefill}
+        customTitle="Tarik & Gabungkan Permohonan Pemusnahan (DSP-01 Approved)"
+        customSubtitle="Pilih satu atau beberapa permohonan pemusnahan (DSP-01) yang telah disetujui untuk langsung dibuat menjadi Berita Acara Pemusnahan (DSP-02)."
+      />
     </div>
   );
 }

@@ -29,11 +29,17 @@ import {
   Download,
   Eye,
   RotateCcw,
-  Database
+  Database,
+  RefreshCw
 } from 'lucide-react';
 import { api } from '../services/api';
 import KaiLogo from '../components/KaiLogo';
-import Dsp01PullModal from '../components/Dsp01PullModal';
+import Dsp01PullModal, {
+  extractInventoryCode,
+  pickNonEmptyItems,
+  normalizeJenisAset,
+  mapPulledItemToBaItem,
+} from '../components/Dsp01PullModal';
 import DocumentImportActions from '../components/DocumentImportActions';
 import MasterAssetPickerModal from '../components/MasterAssetPickerModal';
 
@@ -95,12 +101,12 @@ export default function BaPemusnahanFormPage({ user }) {
   const [previewPdfBlobUrl, setPreviewPdfBlobUrl] = useState(null);
   const [isLoadingPreviewPdf, setIsLoadingPreviewPdf] = useState(false);
   const [previewPdfError, setPreviewPdfError] = useState(null);
+  const [isFetchingNumber, setIsFetchingNumber] = useState(false);
 
   // --- Form State ---
   // 1. Informasi Berita Acara & Header (sesuai backend DocumentSchema dsp02)
   const [formData, setFormData] = useState({
-    number: `BA-PMS/TI/DAOP1/${new Date().getMonth() + 1}-${new Date().getFullYear()}/00${Math.floor(10 + Math.random() * 89)}`,
-    nomor_referensi: '0001/01/2026',
+    number: '',
     business_area: 'B060',
     tanggal_pelaksanaan: new Date().toISOString().split('T')[0],
     waktu_pelaksanaan: '10:00',
@@ -108,22 +114,33 @@ export default function BaPemusnahanFormPage({ user }) {
     konfirmasi_backup: true,
   });
 
+  // Ambil Nomor Referensi / Berita Acara Otomatis dari Backend
+  const fetchAutoDocumentNumber = async (targetDate = formData.tanggal_pelaksanaan) => {
+    try {
+      setIsFetchingNumber(true);
+      const res = await api.getReferenceNumber('dsp02', targetDate);
+      const generated = res?.nomor_referensi || res?.reference_number || res?.number;
+      if (generated) {
+        setFormData((prev) => ({ ...prev, number: generated }));
+      }
+    } catch (err) {
+      console.warn('Gagal mengambil nomor BA otomatis dari backend:', err);
+    } finally {
+      setIsFetchingNumber(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isEditMode) {
+      fetchAutoDocumentNumber();
+    }
+  }, [isEditMode]);
+
   // 2. 4 Verifikator (sesuai backend DocumentSchema & dsp02.blade.php)
   const [verifikator1, setVerifikator1] = useState(''); // Tim Pemusnahan / Administrator
   const [verifikator2, setVerifikator2] = useState(''); // Pengelola Aset
   const [verifikator3, setVerifikator3] = useState(''); // Atasan Pengguna Aset
   const [verifikator4, setVerifikator4] = useState(''); // VP IT Operation / Pimpinan Unit SI
-
-  // Helper to normalize jenis_aset to match backend DocumentSchema::JENIS_ASET ('Fisik,Jaringan,Informasi,Informasi HC,Informasi SC')
-  const normalizeJenisAset = (val) => {
-    if (!val) return 'Fisik';
-    const str = String(val).toLowerCase();
-    if (str.includes('jaringan') || str.includes('network')) return 'Jaringan';
-    if (str.includes('hc') || str.includes('hardcopy')) return 'Informasi HC';
-    if (str.includes('sc') || str.includes('softcopy')) return 'Informasi SC';
-    if (str.includes('informasi') || str.includes('software') || str.includes('lisensi') || str.includes('aplikasi')) return 'Informasi';
-    return 'Fisik';
-  };
 
   const JENIS_ASET_OPTIONS = [
     { value: 'Fisik', label: 'Fisik (Server, Hardware, Komputer, Media)' },
@@ -133,28 +150,18 @@ export default function BaPemusnahanFormPage({ user }) {
     { value: 'Informasi SC', label: 'Informasi SC (Softcopy / Media Elektronik)' },
   ];
 
-  // 3. Rincian Aset yang Dimusnahkan (items)
+  // 3. Rincian Aset yang Dimusnahkan (items) - mulai dengan 1 baris kosong (tanpa dummy)
   const [items, setItems] = useState([
     {
       id: 1,
-      nama_aset: 'Hard Disk Enterprise SAS 600GB 15k RPM',
+      nama_aset: '',
       jenis_aset: 'Fisik',
-      id_aset: 'AST-TI-2018-0912',
-      jumlah: 4,
-      satuan: 'Unit',
-      metode_pemusnahan: 'Degaussing magnetik',
-      keterangan: 'Piringan hancur shredder & demagnetisasi data selesai',
-    },
-    {
-      id: 2,
-      nama_aset: 'Server Rak Dell PowerEdge R730',
-      jenis_aset: 'Fisik',
-      id_aset: 'AST-TI-2017-0419',
+      id_aset: '',
       jumlah: 1,
       satuan: 'Unit',
       metode_pemusnahan: 'Penghancuran fisik',
-      keterangan: 'Mainboard dipatahkan, casing dipotong scrap afval',
-    }
+      keterangan: '',
+    },
   ]);
 
   const showToast = (msg) => {
@@ -238,6 +245,7 @@ export default function BaPemusnahanFormPage({ user }) {
           setFormData({
             number: docData.number || docData.nomor,
             nomor_referensi: d.nomor_referensi || d.nomor_dsp01 || docData.parent_document?.number || docData.ref_number || '0001/01/2026',
+            nomor_referensi: d.nomor_referensi || d.nomor_dsp01 || docData.parent_document?.number || docData.ref_number || '0001/01/2026',
             business_area: d.business_area || 'B060',
             tanggal_pelaksanaan: d.tanggal_pelaksanaan || docData.created_at?.split('T')[0] || '',
             waktu_pelaksanaan: d.waktu_pelaksanaan || '10:00',
@@ -274,82 +282,190 @@ export default function BaPemusnahanFormPage({ user }) {
     loadDoc();
   }, [id, isEditMode, isRevisiPath]);
 
-  // Auto-load preselected approved permohonan (from Tab 1 checkboxes or URL query ?merge_ids=1,2)
+  // Auto-load preselected approved permohonan (from Dsp01PullModal, Tab 1 checkboxes, or URL query ?merge_ids=1,2)
   useEffect(() => {
     if (isEditMode) return;
+    const statePrefillResult = location.state?.prefillResult;
+    if (statePrefillResult) {
+      handleSelectDsp01Prefill(statePrefillResult);
+      return;
+    }
+
     const stateMergeDocs = location.state?.mergedDocs;
     const searchParams = new URLSearchParams(location.search);
     const mergeIdsParam = searchParams.get('merge_ids');
 
-    if (Array.isArray(stateMergeDocs) && stateMergeDocs.length > 0) {
-      const ids = stateMergeDocs.map((d) => d.id);
-      const refNums = stateMergeDocs.map((d) => d.number || `PMH-${d.id}`).join(', ');
-      const allItems = stateMergeDocs.flatMap((d) => {
-        const raw = d.items || d.data?.items || [];
-        if (raw.length > 0) return raw;
-        return [
-          {
-            nama_aset: d.category_label || d.nama_aset || 'Aset TI Terkait',
-            jenis_aset: d.jenis_aset || 'Fisik',
-            id_aset: d.inventory_code || d.id_aset || `AST-KAI-${d.id}`,
-            jumlah: 1,
-            satuan: 'Unit',
-            keterangan: `Dimusnahkan sesuai Permohonan ${d.number || d.id}`,
-          },
-        ];
-      });
-      handleSelectDsp01Prefill({
-        parentId: ids[0],
-        parentIds: ids,
-        parentDoc: {
-          id: ids[0],
-          number: refNums,
-          nama_pemohon: Array.from(new Set(stateMergeDocs.map((d) => d.requester_name).filter(Boolean))).join(', '),
-          unit_kerja: Array.from(new Set(stateMergeDocs.map((d) => d.requester_unit).filter(Boolean))).join(', '),
-        },
-        parentDocs: stateMergeDocs.map((d) => ({
-          id: d.id,
-          number: d.number,
-          nama_pemohon: d.requester_name,
-          unit_kerja: d.requester_unit,
-        })),
-        headerData: {
-          nomor_referensi: refNums,
-          business_area: stateMergeDocs[0]?.data?.business_area || stateMergeDocs[0]?.requester_unit || 'B060',
-          lokasi: stateMergeDocs[0]?.data?.lokasi || 'Workshop TI Balai Yasa Manggarai',
-        },
-        items: allItems,
-      });
-    } else if (mergeIdsParam) {
-      const ids = mergeIdsParam.split(',').map((s) => s.trim()).filter(Boolean);
-      if (ids.length > 0) {
-        Promise.all(ids.map((docId) => api.getDocument(docId).catch(() => null))).then((results) => {
-          const validDocs = results.map((r) => r?.document || r?.data || r).filter((d) => d && d.id);
-          if (validDocs.length > 0) {
-            const refNums = validDocs.map((d) => d.number || `PMH-${d.id}`).join(', ');
-            const allItems = validDocs.flatMap((d) => d.items || d.data?.items || []);
-            handleSelectDsp01Prefill({
-              parentId: validDocs[0].id,
-              parentIds: validDocs.map((d) => d.id),
+    const hasStateDocs = Array.isArray(stateMergeDocs) && stateMergeDocs.length > 0;
+    const ids = hasStateDocs
+      ? stateMergeDocs.map((d) => d.id).filter(Boolean)
+      : (mergeIdsParam
+        ? mergeIdsParam.split(',').map((s) => s.trim()).filter(Boolean)
+        : []);
+
+    if (ids.length === 0) return;
+
+    let cancelled = false;
+
+    const resolveFromDsp01 = async () => {
+      setIsLoading(true);
+      setErrorMessage(null);
+      try {
+        const resolvedList = await Promise.all(
+          ids.map(async (docId, index) => {
+            const fallbackDoc = hasStateDocs
+              ? stateMergeDocs[index] || stateMergeDocs.find((d) => String(d.id) === String(docId))
+              : null;
+            let prefill = fallbackDoc?.dsp02_prefill || null;
+            let pulledDoc = fallbackDoc || { id: docId };
+            let pullRes = null;
+
+            if (!prefill) {
+              try {
+                pullRes = await api.pullDocumentFromDsp01(docId, 'dsp02');
+                prefill = pullRes?.dsp02_prefill || pullRes?.prefill || pullRes?.data || pullRes;
+                pulledDoc = pullRes?.parent_document || pullRes?.document || pulledDoc;
+              } catch {
+                try {
+                  const fullRes = await api.getDocument(docId);
+                  pulledDoc = fullRes?.document || fullRes?.data || fullRes || pulledDoc;
+                } catch {
+                  // Keep fallbackDoc from location.state if offline/failed
+                }
+                prefill = pulledDoc?.dsp02_prefill || {
+                  parent_id: pulledDoc?.id || docId,
+                  data: pulledDoc?.data || {},
+                  items: pulledDoc?.items || pulledDoc?.data?.items || [],
+                };
+              }
+            }
+
+            const headerData = prefill?.data || prefill?.header || pulledDoc?.data || {};
+            const rawItems = pickNonEmptyItems(
+              prefill?.items,
+              prefill?.data?.items,
+              pullRes?.items,
+              pullRes?.data?.items,
+              headerData?.items,
+              pulledDoc?.items,
+              pulledDoc?.data?.items,
+              fallbackDoc?.items,
+              fallbackDoc?.data?.items
+            );
+
+            const itemsWithFallback =
+              rawItems.length > 0
+                ? rawItems
+                : fallbackDoc
+                  ? [
+                    {
+                      nama_aset: fallbackDoc.category_label || fallbackDoc.nama_aset || 'Aset TI Terkait',
+                      jenis_aset: fallbackDoc.jenis_aset || 'Fisik',
+                      id_aset: extractInventoryCode(fallbackDoc, ''),
+                      jumlah: 1,
+                      satuan: 'Unit',
+                      keterangan: `Dimusnahkan sesuai Permohonan ${fallbackDoc.number || fallbackDoc.id}`,
+                    },
+                  ]
+                  : [];
+
+            const docNumber =
+              pulledDoc?.number ||
+              pulledDoc?.no_dokumen ||
+              fallbackDoc?.number ||
+              headerData?.nomor_referensi ||
+              `PMH-${docId}`;
+
+            const taggedItems = itemsWithFallback.map((it) => ({
+              ...it,
+              source_doc_id: docId,
+              source_doc_number: docNumber,
+            }));
+
+            return {
+              parentId: docId,
               parentDoc: {
-                id: validDocs[0].id,
-                number: refNums,
-                nama_pemohon: validDocs.map((d) => d.requester?.name || d.data?.nama_pemohon).filter(Boolean).join(', '),
+                id: docId,
+                number: docNumber,
+                nama_pemohon:
+                  pulledDoc?.nama_pemohon ||
+                  pulledDoc?.requester_name ||
+                  pulledDoc?.requester?.name ||
+                  fallbackDoc?.requester_name ||
+                  headerData?.nama_pemohon ||
+                  '-',
+                unit_kerja:
+                  pulledDoc?.unit_kerja ||
+                  pulledDoc?.requester_unit ||
+                  pulledDoc?.requester?.unit_kerja ||
+                  fallbackDoc?.requester_unit ||
+                  headerData?.unit_kerja ||
+                  headerData?.business_area ||
+                  '-',
               },
-              parentDocs: validDocs.map((d) => ({
-                id: d.id,
-                number: d.number || `PMH-${d.id}`,
-                nama_pemohon: d.requester?.name || d.data?.nama_pemohon || '-',
-              })),
-              headerData: {
-                nomor_referensi: refNums,
-              },
-              items: allItems,
-            });
-          }
+              headerData,
+              items: taggedItems,
+            };
+          })
+        );
+
+        if (cancelled) return;
+
+        const validResolved = resolvedList.filter((r) => r && r.parentId);
+        if (validResolved.length === 0) {
+          setErrorMessage('Data dokumen sumber DSP-01 tidak ditemukan atau gagal dimuat.');
+          return;
+        }
+
+        const first = validResolved[0];
+        const allParentIds = validResolved.map((r) => r.parentId);
+        const allParentDocs = validResolved.map((r) => r.parentDoc);
+        const refNums = allParentDocs.map((p) => p.number).filter(Boolean).join(', ');
+        const combinedPemohon = Array.from(
+          new Set(allParentDocs.map((p) => p.nama_pemohon).filter((n) => n && n !== '-'))
+        ).join(', ');
+        const combinedUnits = Array.from(
+          new Set(allParentDocs.map((p) => p.unit_kerja).filter((u) => u && u !== '-'))
+        ).join(', ');
+
+        handleSelectDsp01Prefill({
+          parentId: first.parentId,
+          parentIds: allParentIds,
+          parentDoc: {
+            ...first.parentDoc,
+            number: refNums,
+            nama_pemohon: combinedPemohon || first.parentDoc.nama_pemohon,
+            unit_kerja: combinedUnits || first.parentDoc.unit_kerja,
+          },
+          parentDocs: allParentDocs,
+          headerData: {
+            ...(first.headerData || {}),
+            nomor_referensi: refNums,
+            business_area:
+              first.headerData?.business_area ||
+              first.parentDoc?.unit_kerja ||
+              'B060',
+            lokasi:
+              first.headerData?.lokasi ||
+              'Workshop TI Balai Yasa Manggarai',
+          },
+          items: validResolved.flatMap((r) => r.items),
         });
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(err?.message || 'Gagal menarik data permohonan DSP-01 dari backend.');
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
-    }
+    };
+
+    resolveFromDsp01();
+
+    return () => {
+      cancelled = true;
+    };
   }, [isEditMode, location.state, location.search]);
 
   // Open DSP-01 Pull Modal
@@ -372,10 +488,6 @@ export default function BaPemusnahanFormPage({ user }) {
 
     setFormData(prev => ({
       ...prev,
-      nomor_referensi:
-        headerData?.nomor_referensi ||
-        parentDoc?.number ||
-        prev.nomor_referensi,
       business_area:
         headerData?.business_area ||
         prev.business_area ||
@@ -387,22 +499,9 @@ export default function BaPemusnahanFormPage({ user }) {
     }));
 
     if (Array.isArray(pulledItems) && pulledItems.length > 0) {
-      const mappedItems = pulledItems.map((it, idx) => ({
-        id: Date.now() + idx,
-        nama_aset: it.nama_aset || it.nama_barang || it.nama || 'Aset TI Terkait',
-        jenis_aset: normalizeJenisAset(it.jenis_aset || it.kategori || it.jenis),
-        id_aset: it.id_aset || it.no_inventaris || `AST-KAI-${Date.now()}-${idx + 1}`,
-        jumlah: Number(it.jumlah) || 1,
-        satuan: it.satuan || 'Unit',
-        metode_pemusnahan: it.metode_pemusnahan || 'Penghancuran fisik',
-        keterangan:
-          it.keterangan ||
-          it.alasan_pemusnahan ||
-          it.alasan ||
-          (it.source_doc_number
-            ? `Dimusnahkan sesuai Permohonan ${it.source_doc_number}`
-            : 'Dimusnahkan sesuai persetujuan DSP-01'),
-      }));
+      const mappedItems = pulledItems.map((it, idx) =>
+        mapPulledItemToBaItem(it, idx)
+      );
       setItems(mappedItems);
     }
 
@@ -460,7 +559,7 @@ export default function BaPemusnahanFormPage({ user }) {
         ...(parentId ? { parent_id: Number(parentId), dsp01_id: Number(parentId) } : {}),
         ...(parentIds.length > 0 ? { merged_parent_ids: parentIds.map(Number) } : {}),
         ...(parentDocsList.length > 0 ? { merged_references: parentDocsList.map(d => d.number) } : {}),
-        nomor_referensi: formData.nomor_referensi,
+        nomor_referensi: formData.number,
         business_area: formData.business_area,
         tanggal_pelaksanaan: formData.tanggal_pelaksanaan,
         waktu_pelaksanaan: formData.waktu_pelaksanaan,
@@ -561,6 +660,12 @@ export default function BaPemusnahanFormPage({ user }) {
 
   // Handle Submission
   const handleSubmit = async (submitNow = true) => {
+    if (!formData.number || !formData.number.trim()) {
+      setErrorMessage('No. Referensi / Nomor Berita Acara wajib diisi atau digenerate dari backend.');
+      window.scrollTo({ top: 100, behavior: 'smooth' });
+      return;
+    }
+
     if (items.some(it => !it.nama_aset.trim())) {
       setErrorMessage('Mohon lengkapi nama semua aset yang dimusnahkan.');
       window.scrollTo({ top: 300, behavior: 'smooth' });
@@ -610,8 +715,8 @@ export default function BaPemusnahanFormPage({ user }) {
         isRevisingRejected && submitNow
           ? 'Revisi Berita Acara Pemusnahan berhasil diajukan kembali ke Verifikator 1!'
           : submitNow
-          ? 'Berita Acara Pemusnahan berhasil diterbitkan dan diajukan ke sistem!'
-          : 'Draf Berita Acara berhasil disimpan di sistem.'
+            ? 'Berita Acara Pemusnahan berhasil diterbitkan dan diajukan ke sistem!'
+            : 'Draf Berita Acara berhasil disimpan di sistem.'
       );
 
       setTimeout(() => {
@@ -620,7 +725,12 @@ export default function BaPemusnahanFormPage({ user }) {
 
     } catch (err) {
       console.error('Gagal memproses Berita Acara:', err);
-      setErrorMessage(err.message || 'Terjadi kesalahan saat memproses Berita Acara ke server SIPAKAI.');
+      let errMsg = err.message || 'Terjadi kesalahan saat memproses Berita Acara ke server SIPAKAI.';
+      if (err.errors && typeof err.errors === 'object') {
+        const detail = Object.values(err.errors).flat().join(', ');
+        if (detail) errMsg += `: ${detail}`;
+      }
+      setErrorMessage(errMsg);
     } finally {
       setIsSubmitting(false);
     }
@@ -797,39 +907,28 @@ export default function BaPemusnahanFormPage({ user }) {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* No. Berita Acara */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Nomor Berita Acara (Otomatis)
-            </label>
-            <input
-              type="text"
-              value={formData.number}
-              onChange={(e) => setFormData(prev => ({ ...prev, number: e.target.value }))}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            />
-          </div>
-
-          {/* No. Referensi DSP-01 */}
+          {/* No. Referensi / Berita Acara */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                No. Referensi (DSP-01) <span className="text-rose-500">*</span>
+                No. Referensi / Berita Acara <span className="text-rose-500">*</span>
               </label>
               <button
                 type="button"
-                onClick={handleOpenImportModal}
-                className="text-[11px] text-[#003580] font-bold hover:underline"
+                onClick={() => fetchAutoDocumentNumber(formData.tanggal_pelaksanaan)}
+                disabled={isFetchingNumber}
+                className="inline-flex items-center gap-1 text-[11px] text-[#003580] font-bold hover:underline disabled:opacity-50"
               >
-                Pilih Berkas DSP-01
+                <RefreshCw className={`w-3 h-3 ${isFetchingNumber ? 'animate-spin' : ''}`} />
+                <span>{isFetchingNumber ? 'Mengambil...' : 'Generate Baru'}</span>
               </button>
             </div>
             <input
               type="text"
-              placeholder="Contoh: PMH/0001/X/2026"
-              value={formData.nomor_referensi}
-              onChange={(e) => setFormData(prev => ({ ...prev, nomor_referensi: e.target.value }))}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
+              placeholder={isFetchingNumber ? 'Mengambil nomor dari backend...' : 'Otomatis dari backend'}
+              value={formData.number}
+              onChange={(e) => setFormData(prev => ({ ...prev, number: e.target.value }))}
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
             />
           </div>
 
@@ -998,7 +1097,7 @@ export default function BaPemusnahanFormPage({ user }) {
                   <td className="px-3.5 py-2.5">
                     <input
                       type="text"
-                      placeholder="AST-KAI-XXXX"
+                      placeholder="Contoh: IT-XXXX"
                       value={it.id_aset}
                       onChange={(e) => handleItemChange(idx, 'id_aset', e.target.value)}
                       className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
