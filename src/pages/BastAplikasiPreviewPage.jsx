@@ -34,6 +34,7 @@ import { api, fallbackDocuments } from '../services/api';
 import KaiLogo from '../components/KaiLogo';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
+import DocumentDetailTabs from '../components/DocumentDetailTabs';
 
 export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   const { id } = useParams();
@@ -44,8 +45,8 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   const [errorMessage, setErrorMessage] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
-  // Tab view: 'pdf' (Pratinjau PDF Asli Backend ho02.blade.php) | 'detail' (Rincian & Tanda Tangan)
-  const [activeTab, setActiveTab] = useState('pdf');
+  // Tab view seragam: 'rincian' | 'pratinjau' | 'alur'
+  const [activeTab, setActiveTab] = useState('rincian');
   const [isIframeLoading, setIsIframeLoading] = useState(true);
 
   // Active PDF template: 'ho02' (Digital) | 'manual' (Materai & TTD Basah)
@@ -494,25 +495,8 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
           </p>
         </div>
 
-        {/* View Tabs & Actions */}
+        {/* Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setActiveTab('pdf')}
-              className={`px-3.5 py-1.5 rounded-lg transition-all ${activeTab === 'pdf' ? 'bg-white text-[#003580] shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-900'}`}
-            >
-              Pratinjau PDF A4 ({previewTemplate === 'manual' ? 'ho02_manual' : 'ho02'})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('detail')}
-              className={`px-3.5 py-1.5 rounded-lg transition-all ${activeTab === 'detail' ? 'bg-white text-[#003580] shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-900'}`}
-            >
-              Rincian Kredensial & TTD
-            </button>
-          </div>
-
           {isDraft && (
             <button
               type="button"
@@ -703,7 +687,96 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
         </div>
       </div>
 
-      {/* BANNER DOKUMEN TELAH SELESAI DISAHKAN (APPROVED) */}
+      {/* Navigasi 3 Tab Seragam: Rincian, Pratinjau, dan Alur (Ukuran Sama) */}
+      <DocumentDetailTabs
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        alurBadge={isPending ? 'Perlu Aksi' : null}
+      />
+
+      {/* TAB 3: ALUR PENANDATANGANAN DUA PIHAK & AKSI PENGESAHAN */}
+      {activeTab === 'alur' && (
+        <div className="space-y-6">
+          {/* Status Penandatanganan Dua Pihak */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+            {/* Pihak I: Penyerah */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="bg-[#0b2046] text-white p-3.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-white">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-bold">Pihak I — Yang Menyerahkan</h3>
+                      <p className="text-[10px] text-slate-300">Petugas TI Penyerah</p>
+                    </div>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                    isDraft ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'
+                  }`}>
+                    {isDraft ? 'DRAF' : '✓ DITANDATANGANI'}
+                  </span>
+                </div>
+                <div className="p-4 space-y-1.5 text-slate-700">
+                  <div className="flex justify-between"><span className="text-slate-400">Nama:</span> <span className="font-bold">{penyerah.nama}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">NIPP:</span> <span className="font-mono font-bold">{penyerah.nipp}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Jabatan:</span> <span>{penyerah.jabatan}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Kedudukan:</span> <span>{penyerah.tempat_kedudukan}</span></div>
+                </div>
+              </div>
+              <div className={`px-4 py-2.5 border-t text-[11px] font-semibold flex items-center justify-between ${
+                isDraft ? 'bg-amber-50/70 border-amber-100 text-amber-800' : 'bg-emerald-50/70 border-emerald-100 text-emerald-800'
+              }`}>
+                <span className="flex items-center gap-1.5">
+                  {isDraft ? <Clock className="w-3.5 h-3.5 text-amber-600" /> : <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />}
+                  {isDraft ? 'Menunggu Pengajuan' : 'Tanda Tangan Digital Sah'}
+                </span>
+                <span className="font-mono text-[10px]">{isDraft ? 'Draf' : 'Selesai'}</span>
+              </div>
+            </div>
+
+            {/* Pihak II: Penerima */}
+            <div className={`bg-white rounded-xl border shadow-2xs overflow-hidden flex flex-col justify-between ${
+              isApproved ? 'border-emerald-300 ring-1 ring-emerald-300' : 'border-slate-200'
+            }`}>
+              <div>
+                <div className={`${isApproved ? 'bg-emerald-700' : 'bg-[#f05a22]'} text-white p-3.5 flex items-center justify-between`}>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center text-white">
+                      <UserCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-bold">Pihak II — Yang Menerima</h3>
+                      <p className="text-[10px] text-white/90">Penerima Hak Akses</p>
+                    </div>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                    isApproved ? 'bg-emerald-500 text-white' : 'bg-white/25 text-white'
+                  }`}>
+                    {isApproved ? '✓ DITANDATANGANI' : 'MENUNGGU TTD'}
+                  </span>
+                </div>
+                <div className="p-4 space-y-1.5 text-slate-700">
+                  <div className="flex justify-between"><span className="text-slate-400">Nama:</span> <span className="font-bold">{penerima.nama}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">NIPP / No ID:</span> <span className="font-mono font-bold">{penerima.nipp}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Jabatan:</span> <span>{penerima.jabatan}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Kedudukan:</span> <span>{penerima.tempat_kedudukan}</span></div>
+                </div>
+              </div>
+              <div className={`px-4 py-2.5 border-t text-[11px] font-semibold flex items-center justify-between ${
+                isApproved ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-amber-50/70 border-amber-100 text-amber-800'
+              }`}>
+                <span className="flex items-center gap-1.5">
+                  {isApproved ? <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> : <Clock className="w-3.5 h-3.5 text-amber-600" />}
+                  {isApproved ? 'Tanda Tangan Penerima Terverifikasi' : 'Menunggu Validasi PIN & TTD'}
+                </span>
+                <span className="font-mono text-[10px]">{isApproved ? 'Selesai' : 'Pending'}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* BANNER DOKUMEN TELAH SELESAI DISAHKAN (APPROVED) */}
       {isApproved && (
         <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
           <div className="flex items-start gap-3.5">
@@ -883,9 +956,11 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
           </form>
         </div>
       )}
+        </div>
+      )}
 
-      {/* MAIN VIEW AREA */}
-      {activeTab === 'pdf' ? (
+      {/* TAB 2: PRATINJAU PDF */}
+      {activeTab === 'pratinjau' && (
         /* LEMBAR PRATINJAU PDF ASLI DARI BACKEND */
         <div className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden flex flex-col h-[85vh] relative">
           <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 text-xs font-semibold text-slate-600 shrink-0">
@@ -963,263 +1038,42 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
             )}
           </div>
         </div>
-      ) : activeTab === 'sheet' ? (
-        /* LEMBAR CETAK STANDAR A4 FORMULIR RESMI KAI */
-        <div className="bg-slate-200 p-4 md:p-8 rounded-2xl flex flex-col items-center shadow-inner">
-          {/* Page Switcher */}
-          <div className="mb-4 flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-300 shadow-2xs text-xs font-bold">
-            <span className="text-slate-500 mr-1">Tampilan Lembar:</span>
-            <button
-              type="button"
-              onClick={() => setActivePage(1)}
-              className={`px-3 py-1 rounded-lg transition-all ${activePage === 1 ? 'bg-[#003580] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-            >
-              Halaman 1 dari 2
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePage(2)}
-              className={`px-3 py-1 rounded-lg transition-all ${activePage === 2 ? 'bg-[#003580] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-            >
-              Halaman 2 dari 2
-            </button>
-          </div>
+      )}
 
-          {/* Printable A4 Page Container */}
-          <div className="bg-white shadow-2xl border border-slate-300 w-full max-w-2xl p-8 md:p-10 text-slate-900 text-[11px] space-y-4 font-sans min-h-[820px] relative">
-            
-            {/* 1. KOP SURAT FORMULIR KAI (IDENTIK DENGAN SCREENSHOT) */}
-            <div className="border border-black grid grid-cols-12 text-center text-[10px]">
-              {/* Logo & RAHASIA */}
-              <div className="col-span-3 border-r border-black p-2 flex flex-col items-center justify-center">
-                <KaiLogo className="h-9 w-auto" />
-                <div className="mt-1 border border-red-600 text-red-600 font-bold px-3 py-0.5 text-[9px] tracking-widest">
-                  RAHASIA
-                </div>
+      {/* TAB 1: RINCIAN KREDENSIAL & IDENTITAS PIHAK */}
+      {activeTab === 'rincian' && (
+        <div className="space-y-6">
+          {/* Informasi Umum Dokumen */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+              Informasi Serah Terima User Aplikasi (HO-02)
+            </h3>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+              <div>
+                <span className="text-slate-400 block mb-0.5">No. Referensi</span>
+                <span className="font-mono font-bold text-[#0b2046]">{docMeta.no_ref}</span>
               </div>
-
-              {/* Box Judul */}
-              <div className="col-span-5 border-r border-black p-2 flex flex-col justify-center text-center">
-                <h2 className="font-bold text-[11px] leading-tight">
-                  PT KERETA API INDONESIA (PERSERO)
-                </h2>
-                <h3 className="font-semibold text-[10px] mt-0.5">
-                  SISTEM INFORMASI
-                </h3>
-                <div className="font-bold text-[11px] mt-1 border-t border-black pt-1 uppercase">
-                  FORMULIR BERITA ACARA SERAH TERIMA USER APLIKASI
-                </div>
+              <div>
+                <span className="text-slate-400 block mb-0.5">Business Area</span>
+                <span className="font-mono font-semibold text-slate-800">{docMeta.business_area}</span>
               </div>
-
-              {/* Box Metadata Dokumen Kanan */}
-              <div className="col-span-4 p-1.5 text-left text-[9px] leading-tight flex flex-col justify-center space-y-0.5">
-                <div className="grid grid-cols-5">
-                  <span className="col-span-2">Nomor</span>
-                  <span className="col-span-3 font-mono">: {docMeta.no_dokumen}</span>
-                </div>
-                <div className="grid grid-cols-5">
-                  <span className="col-span-2">Tanggal Terbit</span>
-                  <span className="col-span-3">: {docMeta.tanggal_terbit}</span>
-                </div>
-                <div className="grid grid-cols-5">
-                  <span className="col-span-2">Versi</span>
-                  <span className="col-span-3">: {docMeta.versi}</span>
-                </div>
-                <div className="grid grid-cols-5">
-                  <span className="col-span-2">Halaman</span>
-                  <span className="col-span-3">: {activePage} dari 2</span>
-                </div>
+              <div>
+                <span className="text-slate-400 block mb-0.5">Tanggal Pelaksanaan</span>
+                <span className="font-semibold text-slate-800">{docMeta.hari_pelaksanaan}, {docMeta.tanggal_pelaksanaan}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block mb-0.5">Masa Aktif User</span>
+                <span className="font-semibold text-slate-800">{masaAktif.mulai} s/d {masaAktif.selesai}</span>
               </div>
             </div>
-
-            {/* 2. KOTAK NO. REF, TANGGAL, BUSINESS AREA */}
-            <div className="border border-black p-2 text-[10px] w-64 space-y-0.5">
-              <div className="grid grid-cols-3">
-                <span>No. Ref</span>
-                <span className="col-span-2 font-mono font-semibold">: {docMeta.no_ref}</span>
-              </div>
-              <div className="grid grid-cols-3">
-                <span>Tanggal</span>
-                <span className="col-span-2">: {docMeta.tanggal_ref}</span>
-              </div>
-              <div className="grid grid-cols-3">
-                <span>Business Area</span>
-                <span className="col-span-2 font-mono font-semibold">: {docMeta.business_area}</span>
-              </div>
-            </div>
-
-            {/* HALAMAN 1 */}
-            {activePage === 1 ? (
-              <div className="space-y-3.5 leading-relaxed text-[10.5px]">
-                <p>
-                  Pada hari ini, <strong className="border-b border-dotted border-black px-2">{docMeta.hari_pelaksanaan}</strong> tanggal <strong className="border-b border-dotted border-black px-2">{docMeta.tanggal_pelaksanaan}</strong>
-                </p>
-
-                {/* Yang Menyerahkan */}
-                <div className="grid grid-cols-12 gap-y-0.5 pl-2">
-                  <span className="col-span-4">Nama</span>
-                  <span className="col-span-8">: {penyerah.nama}</span>
-                  <span className="col-span-4">NIPP</span>
-                  <span className="col-span-8 font-mono">: {penyerah.nipp}</span>
-                  <span className="col-span-4">Jabatan</span>
-                  <span className="col-span-8">: {penyerah.jabatan}</span>
-                  <span className="col-span-4">Tempat Kedudukan</span>
-                  <span className="col-span-8">: {penyerah.tempat_kedudukan}</span>
-                  <span className="col-span-4">Personal Area</span>
-                  <span className="col-span-8">: {penyerah.personal_area}</span>
-                </div>
-
-                <p className="font-semibold pt-1">
-                  Menyerahkan user aplikasi sebagai berikut:
-                </p>
-
-                {/* Tabel Akun User Aplikasi */}
-                <table className="w-full border-collapse border border-black text-[10px]">
-                  <thead>
-                    <tr className="bg-slate-100">
-                      <th className="border border-black p-1 text-center w-8">No</th>
-                      <th className="border border-black p-1 text-left">Nama Aplikasi</th>
-                      <th className="border border-black p-1 text-left">Username</th>
-                      <th className="border border-black p-1 text-left">Password</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {accounts.map((acc, aIdx) => (
-                      <tr key={acc.id || aIdx}>
-                        <td className="border border-black p-1 text-center">{aIdx + 1}</td>
-                        <td className="border border-black p-1 font-semibold">{acc.nama_aplikasi}</td>
-                        <td className="border border-black p-1 font-mono">{acc.username}</td>
-                        <td className="border border-black p-1 font-mono">
-                          {revealedPasswords[aIdx] ? acc.password : '••••••••••••'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* Kepada */}
-                <div className="pt-1">
-                  <p className="font-semibold">Kepada</p>
-                  <div className="grid grid-cols-12 gap-y-0.5 pl-2 mt-0.5">
-                    <span className="col-span-4">Nama</span>
-                    <span className="col-span-8 font-semibold">: {penerima.nama}</span>
-                    <span className="col-span-4">NIPP / No Identitas</span>
-                    <span className="col-span-8 font-mono">: {penerima.nipp}</span>
-                    <span className="col-span-4">Jabatan / Instansi</span>
-                    <span className="col-span-8">: {penerima.jabatan}</span>
-                    <span className="col-span-4">Tempat Kedudukan</span>
-                    <span className="col-span-8">: {penerima.tempat_kedudukan}</span>
-                    <span className="col-span-4">Personal Area</span>
-                    <span className="col-span-8">: {penerima.personal_area}</span>
-                    <span className="col-span-4">Owner Responsible</span>
-                    <span className="col-span-8">: {penerima.owner_responsible}</span>
-                    <span className="col-span-4">Custodian</span>
-                    <span className="col-span-8">: {penerima.custodian}</span>
-                  </div>
-                </div>
-
-                {/* Keperluan */}
-                <div>
-                  <p className="font-semibold">Keperluan :</p>
-                  <p className="pl-2 italic text-slate-800 leading-relaxed">{keperluan}</p>
-                </div>
-
-                {/* Masa Aktif */}
-                <div>
-                  <p className="font-semibold">
-                    Masa Aktif User : Mulai Tanggal <strong className="border-b border-dotted border-black px-1">{masaAktif.mulai}</strong> s/d Tanggal <strong className="border-b border-dotted border-black px-1">{masaAktif.selesai}</strong>
-                  </p>
-                </div>
-
-                {/* 3 Butir Ketentuan Tanggung Jawab */}
-                <div className="space-y-1 text-[9.5px] leading-tight text-slate-800 pt-1">
-                  <p>
-                    1. Untuk dipergunakan sebagai alat kerja mengakses aplikasi sesuai dengan tugas dan tanggung jawabnya. Pemegang user aplikasi bertanggung jawab penuh terhadap semua transaksi yang dilakukannya dan tidak memberitahukan kepada orang lain <em>username</em> dan <em>password</em> aplikasi yang dimiliki.
-                  </p>
-                  <p>
-                    2. <em>Username</em> akan otomatis dinonaktifkan setelah masa aktif user berakhir. PT. Kereta Api Indonesia (Persero) berhak mencabut hak penggunaan aplikasi secara sepihak jika terjadi penyalahgunaan user aplikasi.
-                  </p>
-                  <p>
-                    3. Apabila dikemudian hari terbukti Pemegang user aplikasi melakukan pelanggaran, maka Pemegang user aplikasi bersedia menerima sanksi dari PT. Kereta Api Indonesia (Persero) dan/atau pihak lain yang berwenang sesuai ketentuan perundang-undangan yang berlaku.
-                  </p>
-                </div>
-
-                {/* Kolom Tanda Tangan Dua Belah Pihak */}
-                <div className="grid grid-cols-2 pt-3 text-center text-[10px]">
-                  {/* Yang Menyerahkan */}
-                  <div className="space-y-3 flex flex-col justify-between h-36">
-                    <p className="font-semibold">Yang Menyerahkan</p>
-                    <div className="py-1">
-                      <div className="w-24 h-12 mx-auto flex items-center justify-center border border-emerald-300 bg-emerald-50/50 rounded text-[9px] text-emerald-800 font-mono">
-                        ✓ TTD Digital Sah<br />NIPP {penyerah.nipp}
-                      </div>
-                    </div>
-                    <div>
-                      <p className="font-bold underline uppercase">{penyerah.nama}</p>
-                      <p className="font-mono text-[9px]">NIPP. {penyerah.nipp}</p>
-                    </div>
-                  </div>
-
-                  {/* Yang Menerima */}
-                  <div className="space-y-1 flex flex-col justify-between h-36">
-                    <p className="font-semibold">Yang Menerima</p>
-                    <div className="relative">
-                      <div className="border border-dashed border-slate-400 w-24 h-12 mx-auto flex items-center justify-center text-[8px] text-slate-400">
-                        {isApproved ? (
-                          <span className="text-emerald-700 font-bold">
-                            e-Materai Lunas<br />✓ TTD Sah
-                          </span>
-                        ) : (
-                          <span>Materai<br />Rp. 6.000</span>
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <p className="font-bold underline uppercase">{penerima.nama}</p>
-                      <p className="font-mono text-[9px]">NIPP / No Identitas : {penerima.nipp}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Catatan Kaki */}
-                <p className="text-[8.5px] italic text-slate-500 pt-2 border-t border-slate-200">
-                  *Nipp & Jabatan diisi khusus untuk pegawai PT. Kereta Api Indonesia (Persero)
-                </p>
-              </div>
-            ) : (
-              /* HALAMAN 2 */
-              <div className="space-y-6 pt-4 text-[10.5px]">
-                <div className="bg-slate-50 border border-slate-300 p-4 rounded text-slate-700 leading-relaxed space-y-2">
-                  <h4 className="font-bold text-[11px] text-slate-900 uppercase">
-                    Ketentuan Penjelasan Identitas & Integritas Dokumen (Halaman 2 dari 2)
-                  </h4>
-                  <p className="font-semibold text-slate-800">
-                    *No Identitas = No KTP (untuk WNI) atau No Pasport (WNA)
-                  </p>
-                  <p>
-                    1. Seluruh kredensial akun yang diserahkan dalam formulir ini tercatat secara terpusat dalam sistem Single Sign-On (SSO) dan Identity Access Management (IAM) PT Kereta Api Indonesia (Persero).
-                  </p>
-                  <p>
-                    2. Pelaksanaan audit log dan monitoring riwayat login dilakukan secara berkala oleh Divisi Information Technology Quality & Security Assurance.
-                  </p>
-                  <p>
-                    3. Perpanjangan hak akses wajib diajukan selambat-lambatnya 14 (empat belas) hari kerja sebelum masa aktif user berakhir.
-                  </p>
-                </div>
-
-                <div className="border border-slate-300 rounded p-4 text-[10px] space-y-1">
-                  <p className="font-bold text-slate-800 uppercase">Sertifikat Digital Validasi Sistem (SI-PAKAI)</p>
-                  <p className="font-mono text-slate-500">Hash SHA256 : e7c390fa981e7d44bc09918aa{id}f1a23e9810b42c8d5a6b</p>
-                  <p className="text-slate-500">Waktu Pengesahan : {data.penerima_signed_at || new Date().toLocaleString('id-ID')}</p>
-                  <p className="text-emerald-700 font-semibold">Status Integritas : Terverifikasi & Mengikat Secara Hukum</p>
-                </div>
+            {keperluan && (
+              <div className="mt-4 pt-3 border-t border-slate-100 text-xs">
+                <span className="text-slate-400 block mb-0.5">Keperluan Hak Akses</span>
+                <p className="text-slate-800 font-medium">{keperluan}</p>
               </div>
             )}
           </div>
-        </div>
-      ) : (
-        /* DETAIL & AUDIT TAB */
-        <div className="space-y-6">
+
           {/* Akun yang diserahkan dengan fitur Copy & Password Reveal */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">

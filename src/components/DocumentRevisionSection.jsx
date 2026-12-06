@@ -19,6 +19,8 @@ export default function DocumentRevisionSection({
   user,
   editRevisiPath = null,
   onRevised = null,
+  hideSteps = false,
+  fullWidth = false,
 }) {
   const navigate = useNavigate();
   const [revisionInfo, setRevisionInfo] = useState(null);
@@ -104,12 +106,14 @@ export default function DocumentRevisionSection({
     ? doc.revision_history
     : [];
 
-  if (!parentDoc && mergedReferences.length === 0 && verificationSteps.length === 0 && !isRejected && !canRevise && revisionHistory.length === 0) {
+  const showSteps = !hideSteps && verificationSteps.length > 0;
+
+  if (!parentDoc && mergedReferences.length === 0 && !showSteps && !isRejected && !canRevise && revisionHistory.length === 0) {
     return null;
   }
 
   return (
-    <div className="max-w-5xl mx-auto mb-5 space-y-4 print:hidden">
+    <div className={`${fullWidth ? 'w-full' : 'max-w-5xl mx-auto'} mb-5 space-y-4 print:hidden`}>
       {/* 1. Badge / Link Referensi Dokumen Induk (Tunggal atau Penggabungan Beberapa Permohonan) */}
       {(parentDoc || mergedReferences.length > 0) && (
         <div className="bg-blue-50/90 border border-blue-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -163,7 +167,7 @@ export default function DocumentRevisionSection({
       )}
 
       {/* 2. Stepper / Timeline Progres Verifikasi (Multi-Verifikator) */}
-      {verificationSteps.length > 0 && (
+      {showSteps && (
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">

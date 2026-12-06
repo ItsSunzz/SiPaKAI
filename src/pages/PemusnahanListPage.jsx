@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   FilePlus,
   Search,
@@ -13,10 +13,10 @@ import {
   AlertCircle,
   Edit3,
   RotateCcw,
-  ClipboardList,
 } from 'lucide-react';
 import { api } from '../services/api';
 import DocumentImportActions from '../components/DocumentImportActions';
+import ModuleTabHeader from '../components/ModuleTabHeader';
 
 const formatJabatanText = (jabatan) => {
   if (!jabatan) return '';
@@ -25,8 +25,36 @@ const formatJabatanText = (jabatan) => {
   return String(jabatan);
 };
 
-export default function PemusnahanListPage({ user, onReviewDocument, onViewDocument }) {
+// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+const isFullyApprovedDoc = (doc) => {
+  const st = String(doc?.status || '').toLowerCase();
+  if (st !== 'approved' && st !== 'signed' && st !== 'selesai') return false;
+  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
+    return doc.verification_steps.every(
+      (step) => String(step.status || '').toLowerCase() === 'approved'
+    );
+  }
+  return true;
+};
+
+export default function PemusnahanListPage({ user }) {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Tab 1: Daftar Permohonan (belum selesai disetujui semua verifikator)
+  // Tab 2: Daftar Arsip (sudah disetujui semua verifikator)
+  const [activeTab, setActiveTab] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') === 'arsip') return 'arsip';
+    return 'permohonan';
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') === 'arsip') setActiveTab('arsip');
+    else if (params.get('tab') === 'permohonan') setActiveTab('permohonan');
+  }, [location.search]);
+
   const [documents, setDocuments] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,7 +79,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
       } catch (e) {}
 
       if (res?.data) {
-        // Hanya menampilkan dokumen murni Permohonan Pemusnahan (DSP-01) tanpa modul lain
+        // Hanya menampilkan dokumen murni Permohonan Pemusnahan (DSP-01) tanpa list modul lainnya
         const onlyDsp01 = res.data.filter(
           (d) => !d.type || String(d.type).toLowerCase() === 'dsp01'
         );
@@ -171,6 +199,11 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
               }`
             : 'Permohonan Pemusnahan Aset TI';
 
+          const fullyApproved = isFullyApprovedDoc({
+            ...doc,
+            status: normalizedStatus,
+          });
+
           return {
             ...doc,
             ...rawDoc,
@@ -208,6 +241,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
               year: 'numeric',
             }),
             status: normalizedStatus,
+            is_fully_approved: fullyApproved,
             penyetuju_id: doc.penyetuju_id || activeStepVerifierId,
             current_step: currentStepNumber,
             current_approver_name: approverName,
@@ -216,8 +250,8 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             revisi_ke: Number(rawDoc.revisi_ke) || 0,
             status_label: isDocDraft
               ? 'Draf Pengajuan'
-              : doc.status === 'approved'
-              ? 'Disetujui Penuh (Sah)'
+              : fullyApproved
+              ? 'Disetujui Semua Verifikator (Diarsipkan)'
               : isDocRejected
               ? 'Ditolak / Perlu Revisi'
               : stepLabel,
@@ -239,8 +273,17 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
     fetchDocs();
   }, []);
 
+  // Pemisahan tab sesuai alur:
+  // Tab 1 (Daftar Permohonan): permohonan yang BELUM selesai disetujui semua verifikator
+  // Tab 2 (Daftar Arsip): permohonan yang SUDAH disetujui oleh semua verifikator
+  const permohonanInProgressDocs = documents.filter((d) => !d.is_fully_approved);
+  const arsipApprovedDocs = documents.filter((d) => d.is_fully_approved);
+
+  const activeDataset =
+    activeTab === 'permohonan' ? permohonanInProgressDocs : arsipApprovedDocs;
+
   // Filtered documents
-  const filteredDocuments = documents.filter((doc) => {
+  const filteredDocuments = activeDataset.filter((doc) => {
     const q = searchQuery.toLowerCase().trim();
     const matchQuery =
       !q ||
@@ -251,13 +294,15 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
       doc.current_approver_name?.toLowerCase().includes(q);
 
     const matchStatus =
-      statusFilter === 'all' ||
-      doc.status === statusFilter ||
-      (statusFilter === 'draft' && (doc.status === 'draft' || doc.status === 'draf')) ||
-      (statusFilter === 'in_review' &&
-        (doc.status === 'in_review' || doc.status === 'pending')) ||
-      (statusFilter === 'rejected' &&
-        (doc.status === 'rejected' || doc.status === 'ditolak'));
+      activeTab === 'arsip'
+        ? true
+        : statusFilter === 'all' ||
+          doc.status === statusFilter ||
+          (statusFilter === 'draft' && (doc.status === 'draft' || doc.status === 'draf')) ||
+          (statusFilter === 'in_review' &&
+            (doc.status === 'in_review' || doc.status === 'pending')) ||
+          (statusFilter === 'rejected' &&
+            (doc.status === 'rejected' || doc.status === 'ditolak'));
 
     const matchUnit =
       unitFilter === 'all' ||
@@ -266,16 +311,16 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
     return matchQuery && matchStatus && matchUnit;
   });
 
-  // Calculate dynamic metrics
+  // Overall module metrics
   const totalCount = documents.length;
-  const draftCount = documents.filter(
+  const draftCount = permohonanInProgressDocs.filter(
     (d) => d.status === 'draft' || d.status === 'draf'
   ).length;
-  const pendingCount = documents.filter(
+  const pendingCount = permohonanInProgressDocs.filter(
     (d) => d.status === 'in_review' || d.status === 'pending'
   ).length;
-  const approvedCount = documents.filter((d) => d.status === 'approved').length;
-  const rejectedCount = documents.filter(
+  const approvedCount = arsipApprovedDocs.length;
+  const rejectedCount = permohonanInProgressDocs.filter(
     (d) => d.status === 'rejected' || d.status === 'ditolak'
   ).length;
 
@@ -306,11 +351,15 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           <h1 className="text-2xl font-bold text-[#0b2046] flex items-center gap-3">
             Permohonan Pemusnahan Aset TI
             <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-xs font-semibold rounded-md border border-blue-200">
-              DSP-01 • PERMOHONAN PEMUSNAHAN
+              {activeTab === 'permohonan'
+                ? 'DSP-01 • DAFTAR PERMOHONAN PEMUSNAHAN'
+                : 'DSP-01 • DAFTAR ARSIP PERMOHONAN PEMUSNAHAN'}
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Daftar pengajuan permohonan pemusnahan aset TI berjenjang (DSP-01) PT Kereta Api Indonesia (Persero).
+            {activeTab === 'permohonan'
+              ? 'Tab 1: Daftar Permohonan Pemusnahan (DSP-01) yang masih dalam proses verifikasi / belum disetujui semua verifikator.'
+              : 'Tab 2: Daftar Arsip Permohonan Pemusnahan (DSP-01) yang telah disetujui penuh oleh seluruh verifikator.'}
           </p>
         </div>
 
@@ -349,23 +398,27 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         </div>
       </div>
 
-      {/* Single Tab Bar: Hanya Tab Daftar Permohonan tanpa ada list modul lainnya */}
-      <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-        <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#0b2046] text-white shadow-sm">
-          <ClipboardList className="w-4 h-4 text-orange-400" />
-          <span>Daftar Permohonan Pemusnahan (DSP-01)</span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-white">
-            {totalCount}
-          </span>
-        </div>
-      </div>
+      {/* Unified Two-Tab Header (Hanya DSP-01: Daftar Permohonan Pemusnahan & Daftar Arsip Permohonan Pemusnahan) */}
+      <ModuleTabHeader
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setStatusFilter('all');
+        }}
+        permohonanCount={permohonanInProgressDocs.length}
+        arsipCount={arsipApprovedDocs.length}
+        permohonanLabel="Daftar Permohonan Pemusnahan"
+        arsipLabel="Daftar Arsip Permohonan Pemusnahan"
+      />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div
-          onClick={() => setStatusFilter('all')}
+          onClick={() => {
+            setStatusFilter('all');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all'
+            statusFilter === 'all' && activeTab === 'permohonan'
               ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
               : 'border-slate-200 hover:border-slate-300'
           }`}
@@ -383,9 +436,12 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         </div>
 
         <div
-          onClick={() => setStatusFilter('in_review')}
+          onClick={() => {
+            setActiveTab('permohonan');
+            setStatusFilter('in_review');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'in_review'
+            activeTab === 'permohonan' && statusFilter === 'in_review'
               ? 'border-orange-500 ring-1 ring-orange-500/30'
               : 'border-orange-200 hover:border-orange-300'
           }`}
@@ -400,34 +456,40 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-orange-600">{pendingCount}</h3>
-            <span className="text-xs text-orange-700/80 font-medium">Perlu Disposisi</span>
+            <span className="text-xs text-orange-700/80 font-medium">Tab Permohonan</span>
           </div>
         </div>
 
         <div
-          onClick={() => setStatusFilter('approved')}
+          onClick={() => {
+            setActiveTab('arsip');
+            setStatusFilter('all');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'approved'
+            activeTab === 'arsip'
               ? 'border-emerald-500 ring-1 ring-emerald-500/30'
               : 'border-emerald-200 hover:border-emerald-300'
           }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              Disetujui / Selesai
+              Disetujui / Arsip
             </p>
             <CheckCircle className="w-5 h-5 text-emerald-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-emerald-600">{approvedCount}</h3>
-            <span className="text-xs text-emerald-700/80 font-medium">Disetujui Penuh</span>
+            <span className="text-xs text-emerald-700/80 font-medium">Tab Arsip (Sah)</span>
           </div>
         </div>
 
         <div
-          onClick={() => setStatusFilter('rejected')}
+          onClick={() => {
+            setActiveTab('permohonan');
+            setStatusFilter('rejected');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'rejected'
+            activeTab === 'permohonan' && statusFilter === 'rejected'
               ? 'border-rose-500 ring-1 ring-rose-500/30'
               : 'border-rose-200 hover:border-rose-300'
           }`}
@@ -445,8 +507,8 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         </div>
       </div>
 
-      {/* Notice for Rejected Documents Requiring Revision */}
-      {rejectedCount > 0 && (
+      {/* Notice for Rejected Documents Requiring Revision (Tab 1) */}
+      {activeTab === 'permohonan' && rejectedCount > 0 && (
         <div className="bg-rose-50/90 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center text-rose-700 shrink-0">
@@ -477,8 +539,8 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
         </div>
       )}
 
-      {/* Notice for Drafts */}
-      {draftCount > 0 && (
+      {/* Notice for Drafts (Tab 1) */}
+      {activeTab === 'permohonan' && draftCount > 0 && (
         <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 flex items-center justify-between gap-4 animate-in fade-in">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
@@ -515,26 +577,31 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari No. Permohonan DSP-01, Kode Aset, atau Nama Pemohon..."
+            placeholder={
+              activeTab === 'permohonan'
+                ? 'Cari No. Permohonan DSP-01, Kode Aset, atau Nama Pemohon...'
+                : 'Cari Arsip Permohonan DSP-01 yang telah disetujui...'
+            }
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#f05a22]"
           />
         </div>
         <div className="flex flex-wrap gap-3">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
-          >
-            <option value="all">Semua Status Verifikasi</option>
-            <option value="draft">
-              Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
-            </option>
-            <option value="in_review">Menunggu Persetujuan</option>
-            <option value="approved">Disetujui Penuh</option>
-            <option value="rejected">
-              Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
-            </option>
-          </select>
+          {activeTab === 'permohonan' && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
+            >
+              <option value="all">Semua Status Dalam Proses</option>
+              <option value="draft">
+                Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
+              </option>
+              <option value="in_review">Menunggu Persetujuan</option>
+              <option value="rejected">
+                Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
+              </option>
+            </select>
+          )}
 
           <select
             value={unitFilter}
@@ -571,7 +638,9 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
               <th className="px-5 py-3.5 w-12 text-center">NO</th>
-              <th className="px-5 py-3.5">NOMOR PERMOHONAN</th>
+              <th className="px-5 py-3.5">
+                {activeTab === 'permohonan' ? 'NOMOR PERMOHONAN' : 'NOMOR ARSIP PERMOHONAN'}
+              </th>
               <th className="px-5 py-3.5">TIPE DOKUMEN</th>
               <th className="px-5 py-3.5">RINCIAN ASET</th>
               <th className="px-5 py-3.5">TANGGAL</th>
@@ -586,7 +655,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                 <td colSpan="8" className="px-6 py-12 text-center text-slate-400">
                   <div className="flex items-center justify-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Memuat daftar permohonan pemusnahan (DSP-01)...</span>
+                    <span>Memuat data permohonan pemusnahan (DSP-01)...</span>
                   </div>
                 </td>
               </tr>
@@ -594,7 +663,11 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
               <tr>
                 <td colSpan="8" className="px-6 py-12 text-center text-slate-400">
                   <AlertCircle className="w-6 h-6 mx-auto mb-1 text-slate-300" />
-                  <span>Tidak ada dokumen permohonan pemusnahan yang sesuai filter.</span>
+                  <span>
+                    {activeTab === 'permohonan'
+                      ? 'Tidak ada permohonan pemusnahan yang sedang dalam proses persetujuan.'
+                      : 'Belum ada arsip permohonan pemusnahan yang disetujui oleh semua verifikator.'}
+                  </span>
                 </td>
               </tr>
             ) : (
@@ -602,7 +675,7 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                 const isDraft = doc.status === 'draft' || doc.status === 'draf';
                 const isPending =
                   !isDraft && (doc.status === 'in_review' || doc.status === 'pending');
-                const isApproved = doc.status === 'approved';
+                const isApproved = doc.is_fully_approved;
                 const isRejected = doc.status === 'rejected' || doc.status === 'ditolak';
 
                 return (
@@ -625,12 +698,22 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                         )}
                       </div>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        Klasifikasi: Permohonan Pemusnahan Aset
+                        {activeTab === 'arsip'
+                          ? 'Arsip Permohonan Disetujui Penuh'
+                          : 'Klasifikasi: Permohonan Pemusnahan Aset'}
                       </div>
                     </td>
                     <td className="px-5 py-3.5">
-                      <span className="px-2 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-bold rounded border border-slate-200">
-                        DSP-01: Permohonan
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded border ${
+                          activeTab === 'arsip'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {activeTab === 'arsip'
+                          ? 'DSP-01: Arsip Permohonan'
+                          : 'DSP-01: Permohonan'}
                       </span>
                     </td>
                     <td className="px-5 py-3.5">
@@ -698,43 +781,64 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-center">
-                      <div className="flex items-center justify-center">
+                      <div className="flex items-center justify-center gap-1.5">
+                        {isApproved && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = api.getDocumentPdfUrl(doc.id);
+                              window.open(url, '_blank');
+                            }}
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-white border border-slate-200 text-[#0b2046] hover:bg-slate-50 shadow-2xs transition-all cursor-pointer"
+                            title="Buka PDF Resmi"
+                            aria-label="Buka PDF Resmi"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                        )}
+
                         {isDraft ? (
-                          <div className="flex items-center gap-1.5">
+                          <>
                             <button
                               type="button"
                               onClick={() => navigate(`/pemusnahan/${doc.id}/edit`)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#f05a22] hover:bg-[#d94a18] text-white transition-all shadow-2xs cursor-pointer"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#f05a22] hover:bg-[#d94a18] text-white transition-all shadow-2xs cursor-pointer"
+                              title="Edit Draf"
+                              aria-label="Edit Draf"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Edit Draf</span>
+                              <Edit3 className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleOpenReview(doc)}
-                              className="inline-flex items-center p-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
+                              title="Lihat Dokumen"
+                              aria-label="Lihat Dokumen"
                             >
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <Eye className="w-4 h-4 text-slate-600" />
                             </button>
-                          </div>
+                          </>
                         ) : isRejected ? (
-                          <div className="flex items-center gap-1.5">
+                          <>
                             <button
                               type="button"
                               onClick={() => navigate(`/pemusnahan/${doc.id}/revisi`)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-2xs cursor-pointer"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-2xs cursor-pointer"
+                              title="Formulir Revisi"
+                              aria-label="Formulir Revisi"
                             >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Formulir Revisi</span>
+                              <RotateCcw className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleOpenReview(doc)}
-                              className="inline-flex items-center p-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
+                              title="Lihat Dokumen"
+                              aria-label="Lihat Dokumen"
                             >
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <Eye className="w-4 h-4 text-slate-600" />
                             </button>
-                          </div>
+                          </>
                         ) : (
                           (() => {
                             const canAct =
@@ -747,22 +851,18 @@ export default function PemusnahanListPage({ user, onReviewDocument, onViewDocum
                               <button
                                 type="button"
                                 onClick={() => handleOpenReview(doc)}
-                                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer ${
+                                className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-all shadow-xs cursor-pointer ${
                                   canAct
                                     ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
                                     : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                                 }`}
+                                title={canAct ? 'Review & Approval' : 'Lihat Dokumen'}
+                                aria-label={canAct ? 'Review & Approval' : 'Lihat Dokumen'}
                               >
                                 {canAct ? (
-                                  <>
-                                    <CheckSquare className="w-3.5 h-3.5" />
-                                    <span>Review &amp; Approval</span>
-                                  </>
+                                  <CheckSquare className="w-4 h-4" />
                                 ) : (
-                                  <>
-                                    <Eye className="w-3.5 h-3.5 text-slate-500" />
-                                    <span>Lihat Dokumen</span>
-                                  </>
+                                  <Eye className="w-4 h-4 text-slate-600" />
                                 )}
                               </button>
                             );

@@ -72,21 +72,21 @@ export default function Sidebar({ activeMenu, onSelectMenu, onLogout, currentRol
   )
 
   return (
-    <aside className="w-[220px] bg-[#0b2046] text-slate-200 min-h-screen flex flex-col justify-between shrink-0 select-none">
-      <div>
-        {/* Brand */}
-        <div className="px-5 py-4 flex items-center gap-2.5 border-b border-white/10">
-          <span className="text-2xl font-black italic tracking-tighter text-white leading-none">KAI</span>
-          <div className="leading-tight">
-            <p className="text-white text-[11px] font-bold">KAI TI ASET</p>
-            <p className="text-slate-400 text-[10px]">Sistem Sentral</p>
-          </div>
+    <aside className="w-full md:w-[220px] bg-[#0b2046] text-slate-200 md:h-screen md:sticky md:top-0 flex flex-col justify-between shrink-0 select-none overflow-hidden print:hidden">
+      {/* Brand */}
+      <div className="px-5 py-4 flex items-center gap-2.5 border-b border-white/10 shrink-0">
+        <span className="text-2xl font-black italic tracking-tighter text-white leading-none">KAI</span>
+        <div className="leading-tight">
+          <p className="text-white text-[11px] font-bold">KAI TI ASET</p>
+          <p className="text-slate-400 text-[10px]">Sistem Sentral</p>
         </div>
+      </div>
 
-        <div className="px-3 py-5">
-          <p className="text-[9px] uppercase font-semibold text-slate-400 tracking-wider px-3 mb-3">Menu Navigasi</p>
-          <nav className="space-y-1">
-            {currentRole === 'satpam' && (
+      {/* Menu Navigasi (Scrollable internal jika menu panjang, sidebar tetap 100vh) */}
+      <div className="flex-1 overflow-y-auto px-3 py-5">
+        <p className="text-[9px] uppercase font-semibold text-slate-400 tracking-wider px-3 mb-3">Menu Navigasi</p>
+        <nav className="space-y-1">
+          {currentRole === 'satpam' && (
             <>
               <Leaf id="beranda" icon={LayoutGrid} label="Dashboard" />
               <Leaf id="buku-tamu" icon={BookOpen} label="Buku Tamu" />
@@ -95,45 +95,44 @@ export default function Sidebar({ activeMenu, onSelectMenu, onLogout, currentRol
               <Leaf id="pengaturan" icon={Settings} label="Pengaturan" />
             </>
           )}
-            {currentRole !== 'satpam' && (
+          {currentRole !== 'satpam' && (
             <>
-            <Group
-              icon={FileX2}
-              label="Pemusnahan & Penghapusan"
-              open={openPemusnahan}
-              setOpen={setOpenPemusnahan}
-              items={PEMUSNAHAN_ITEMS}
-              activePrefix="dsp"
-            />
-            <Group
-              icon={Handshake}
-              label="Serah Terima (BAST)"
-              open={openBast}
-              setOpen={setOpenBast}
-              items={BAST_ITEMS}
-              activePrefix="ho"
-            />
+              <Group
+                icon={FileX2}
+                label="Pemusnahan & Penghapusan"
+                open={openPemusnahan}
+                setOpen={setOpenPemusnahan}
+                items={PEMUSNAHAN_ITEMS}
+                activePrefix="dsp"
+              />
+              <Group
+                icon={Handshake}
+                label="Serah Terima (BAST)"
+                open={openBast}
+                setOpen={setOpenBast}
+                items={BAST_ITEMS}
+                activePrefix="ho"
+              />
             </>
-            )}
-            {currentRole === 'super_admin' && (
-              <>
-                <Leaf id="pengguna" icon={User} label="Manajemen Pengguna" />
-                <Leaf id="laporan-buku-tamu" icon={BookUser} label="Laporan Buku Tamu" />
-                <Leaf id="log-aktivitas" icon={History} label="Log Aktivitas" />
-              </>
-            )}
-            {currentRole !== 'satpam' && (
-              <Leaf id="pengaturan" icon={Settings} label="Pengaturan" />
-            )}
-          </nav>
-        </div>
+          )}
+          {currentRole === 'super_admin' && (
+            <>
+              <Leaf id="pengguna" icon={User} label="Manajemen Pengguna" />
+              <Leaf id="laporan-buku-tamu" icon={BookUser} label="Laporan Buku Tamu" />
+              <Leaf id="log-aktivitas" icon={History} label="Log Aktivitas" />
+            </>
+          )}
+          {currentRole !== 'satpam' && (
+            <Leaf id="pengaturan" icon={Settings} label="Pengaturan" />
+          )}
+        </nav>
       </div>
 
-      <div className="px-5 py-4">
+      <div className="px-5 py-4 border-t border-white/10 shrink-0">
         <button
           type="button"
           onClick={onLogout}
-          className="flex items-center gap-2 text-[12px] text-slate-300 hover:text-rose-300 transition-colors"
+          className="flex items-center gap-2 text-[12px] text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
           Keluar Sistem

@@ -34,6 +34,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { api, fallbackDocuments } from '../services/api';
+import DocumentDetailTabs from '../components/DocumentDetailTabs';
 
 const formatJabatanText = (jabatan) => {
   if (!jabatan) return '';
@@ -66,8 +67,8 @@ export default function PemusnahanReviewPage({ user }) {
   // Status tanda tangan di profil user
   const [hasUserSignature, setHasUserSignature] = useState(user?.has_signature || false);
 
-  // Tab tampilan: 'details' (rincian aset & formulir) vs 'preview' (pratinjau dokumen resmi PDF)
-  const [activeViewTab, setActiveViewTab] = useState('details');
+  // Tab tampilan seragam: 'rincian' | 'pratinjau' | 'alur'
+  const [activeViewTab, setActiveViewTab] = useState('rincian');
   const [previewKey, setPreviewKey] = useState(Date.now());
   const [isPdfLoading, setIsPdfLoading] = useState(true);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
@@ -758,81 +759,59 @@ export default function PemusnahanReviewPage({ user }) {
         </div>
       )}
 
-      {/* 4. Main Split Layout: 8 Kolom (Dokumen & Aset) + 4 Kolom (Alur & Tindakan) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* === KOLOM KIRI (8/12): DOKUMEN & RINCIAN ASET ATAU PREVIEW PDF === */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Riwayat Catatan Revisi Pemohon (jika dokumen merupakan hasil revisi) */}
-          {(doc.data?.catatan_revisi || (Array.isArray(doc.data?.kategori_revisi) && doc.data.kategori_revisi.length > 0)) && (
-            <section className="bg-blue-50/70 border border-blue-200 rounded-2xl p-5 space-y-3 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#0b2046] uppercase tracking-wider">
-                  <RotateCcw className="w-4 h-4 text-blue-600" />
-                  <span>Keterangan Tindak Lanjut Revisi Pemohon {doc.data?.revisi_ke ? `(Revisi #${doc.data.revisi_ke})` : ''}</span>
-                </div>
-                {doc.data?.revised_at && (
-                  <span className="text-[11px] text-blue-700 font-medium">
-                    Diperbarui: {new Date(doc.data.revised_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
-                  </span>
-                )}
-              </div>
+      {/* 4. Navigasi 3 Tab Seragam: Rincian, Pratinjau, dan Alur (Ukuran Sama) */}
+      <DocumentDetailTabs
+        activeTab={activeViewTab}
+        onTabChange={(tab) => {
+          setActiveViewTab(tab);
+          if (tab === 'pratinjau') {
+            setIsPdfLoading(true);
+            setPreviewKey(Date.now());
+          }
+        }}
+        alurBadge={canTakeAction ? 'Perlu Aksi' : null}
+      />
 
-              {Array.isArray(doc.data?.kategori_revisi) && doc.data.kategori_revisi.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {doc.data.kategori_revisi.map((kat, i) => (
-                    <span key={i} className="px-2.5 py-0.5 bg-white text-blue-800 border border-blue-200 rounded-md text-[10px] font-bold">
-                      ✓ {kat}
+      {/* Konten Berdasarkan Tab Aktif */}
+      <div className="space-y-6">
+        {activeViewTab === 'rincian' && (
+          <>
+            {/* Riwayat Catatan Revisi Pemohon (jika dokumen merupakan hasil revisi) */}
+            {(doc.data?.catatan_revisi || (Array.isArray(doc.data?.kategori_revisi) && doc.data.kategori_revisi.length > 0)) && (
+              <section className="bg-blue-50/70 border border-blue-200 rounded-2xl p-5 space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#0b2046] uppercase tracking-wider">
+                    <RotateCcw className="w-4 h-4 text-blue-600" />
+                    <span>Keterangan Tindak Lanjut Revisi Pemohon {doc.data?.revisi_ke ? `(Revisi #${doc.data.revisi_ke})` : ''}</span>
+                  </div>
+                  {doc.data?.revised_at && (
+                    <span className="text-[11px] text-blue-700 font-medium">
+                      Diperbarui: {new Date(doc.data.revised_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
                     </span>
-                  ))}
+                  )}
                 </div>
-              )}
 
-              {doc.data?.catatan_revisi && (
-                <div className="text-xs text-slate-800 bg-white p-3 rounded-xl border border-blue-200 leading-relaxed">
-                  <strong>Catatan Perbaikan:</strong> {doc.data.catatan_revisi}
-                </div>
-              )}
-            </section>
-          )}
+                {Array.isArray(doc.data?.kategori_revisi) && doc.data.kategori_revisi.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {doc.data.kategori_revisi.map((kat, i) => (
+                      <span key={i} className="px-2.5 py-0.5 bg-white text-blue-800 border border-blue-200 rounded-md text-[10px] font-bold">
+                        ✓ {kat}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-          {/* Tab Navigasi Mode Tampilan: Formulir vs Pratinjau PDF */}
-          <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveViewTab('details')}
-              className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
-                activeViewTab === 'details'
-                  ? 'bg-[#0b2046] text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Layers className="w-4 h-4 text-[#f05a22]" />
-              <span>Rincian Formulir & Aset</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveViewTab('preview');
-                setIsPdfLoading(true);
-                setPreviewKey(Date.now());
-              }}
-              className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 relative ${
-                activeViewTab === 'preview'
-                  ? 'bg-[#0b2046] text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Eye className="w-4 h-4 text-[#f05a22]" />
-              <span>Pratinjau Dokumen Resmi (PDF)</span>
-              <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-extrabold uppercase ${
-                activeViewTab === 'preview' ? 'bg-[#f05a22] text-white' : 'bg-orange-100 text-[#f05a22]'
-              }`}>
-                Preview
-              </span>
-            </button>
-          </div>
+                {doc.data?.catatan_revisi && (
+                  <div className="text-xs text-slate-800 bg-white p-3 rounded-xl border border-blue-200 leading-relaxed">
+                    <strong>Catatan Perbaikan:</strong> {doc.data.catatan_revisi}
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
 
-          {activeViewTab === 'preview' ? (
+        {activeViewTab === 'pratinjau' && (
             /* === TAMPILAN PRATINJAU DOKUMEN RESMI PDF === */
             <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
               {/* PDF Toolbar */}
@@ -923,11 +902,12 @@ export default function PemusnahanReviewPage({ user }) {
                 </div>
               </div>
             </section>
-          ) : (
-            /* === TAMPILAN RINCIAN FORMULIR & DAFTAR ASET === */
-            <>
-              {/* Bagian 1: Identitas Pemohon & Klasifikasi */}
-              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        )}
+
+        {activeViewTab === 'rincian' && (
+          <>
+            {/* Bagian 1: Identitas Pemohon & Klasifikasi */}
+            <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
             <div className="border-l-4 border-[#0b2046] px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
                 <Building className="w-4 h-4 text-[#f05a22]" />
@@ -1083,12 +1063,12 @@ export default function PemusnahanReviewPage({ user }) {
               </span>
             </div>
           </section>
-            </>
-          )}
-        </div>
+          </>
+        )}
 
-        {/* === KOLOM KANAN (4/12): STICKY WORKFLOW & ACTION PANEL === */}
-        <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-6">
+        {/* === TAB 3: ALUR PERSETUJUAN & PANEL OTORISASI DISPOSISI === */}
+        {activeViewTab === 'alur' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Card 1: Alur Persetujuan Berjenjang (Sekuensial Sesuai Pilihan Pemohon) */}
           <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
             <div className="border-l-4 border-emerald-600 px-5 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
@@ -1414,7 +1394,8 @@ export default function PemusnahanReviewPage({ user }) {
               )}
             </div>
           </section>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* === MODAL AUTENTIKASI PIN OTORISASI E-SIGN === */}

@@ -25,7 +25,9 @@ export default function ModuleTabHeader({
   onClearSelection = null,
   moduleName = 'Aset TI',
   permohonanLabel = 'Daftar Permohonan',
-  arsipLabel = 'Daftar Arsip Berita Acara',
+  arsipLabel = 'Daftar Arsip',
+  mergeActionLabel = 'Gabung ke Berita Acara',
+  mergeSubmitLabel = 'Buat 1 Berita Acara Gabungan',
 }) {
   return (
     <div className="space-y-3">
@@ -101,8 +103,8 @@ export default function ModuleTabHeader({
               <Layers className="w-3.5 h-3.5 text-[#f05a22]" />
               <span>
                 {selectedApprovedCount > 0
-                  ? `Gabungkan ${selectedApprovedCount} Permohonan ke Berita Acara`
-                  : 'Gabung Permohonan ke Berita Acara'}
+                  ? `Gabungkan ${selectedApprovedCount} Dokumen Terpilih`
+                  : mergeActionLabel}
               </span>
               {approvedPermohonanCount > 0 && selectedApprovedCount === 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#f05a22] text-white text-[10px] font-bold">
@@ -114,7 +116,7 @@ export default function ModuleTabHeader({
         )}
       </div>
 
-      {/* Floating / Active Selection Bar when user checks multiple approved permohonan in Tab 1 */}
+      {/* Floating / Active Selection Bar when user checks multiple approved items */}
       {selectedApprovedCount > 0 && onCreateMergedBa && (
         <div className="bg-gradient-to-r from-[#0b2046] to-[#16366f] text-white rounded-xl p-3.5 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md animate-in fade-in">
           <div className="flex items-center gap-3">
@@ -124,14 +126,14 @@ export default function ModuleTabHeader({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-extrabold">
-                  {selectedApprovedCount} Permohonan Disetujui Dipilih untuk Penggabungan Berita Acara
+                  {selectedApprovedCount} Dokumen Disetujui Dipilih untuk Penggabungan
                 </span>
                 <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold">
-                  Multi-Permohonan ➔ 1 Berita Acara
+                  Multi-Dokumen ➔ 1 Dokumen Gabungan
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 mt-0.5">
-                Seluruh aset/item dari {selectedApprovedCount} permohonan {moduleName} yang dipilih akan digabungkan ke dalam satu dokumen Berita Acara terpadu.
+                Seluruh aset/item dari {selectedApprovedCount} dokumen {moduleName} yang dipilih akan digabungkan ke dalam satu berkas terpadu.
               </p>
             </div>
           </div>
@@ -151,7 +153,7 @@ export default function ModuleTabHeader({
               onClick={onCreateMergedBa}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#f05a22] hover:bg-[#d94a18] text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
             >
-              <span>Buat 1 Berita Acara Gabungan</span>
+              <span>{mergeSubmitLabel}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

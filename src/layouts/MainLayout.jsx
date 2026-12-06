@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import TopNavbar from '../components/TopNavbar';
@@ -6,6 +6,13 @@ import TopNavbar from '../components/TopNavbar';
 export default function MainLayout({ user, onLogout }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const mainRef = useRef(null);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [location.pathname]);
   
   // Mapping paths to menu keys for the Sidebar
   const getActiveMenu = () => {
@@ -60,21 +67,21 @@ export default function MainLayout({ user, onLogout }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row text-slate-800">
+    <div className="min-h-screen md:h-screen md:overflow-hidden print:h-auto print:overflow-visible bg-slate-50 flex flex-col md:flex-row text-slate-800">
       <Sidebar 
         activeMenu={getActiveMenu()} 
         onSelectMenu={handleSelectMenu} 
         onLogout={onLogout}
         currentRole={user?.role || 'user'} 
       />
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen max-w-full overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 md:h-screen max-w-full overflow-hidden print:h-auto print:overflow-visible">
         <TopNavbar 
           currentRole={user?.role} 
           onRoleChange={() => {}} 
           user={user} 
           onLogout={onLogout} 
         />
-        <main className="flex-1 p-6 lg:p-8 overflow-y-auto h-full">
+        <main ref={mainRef} className="flex-1 p-6 lg:p-8 overflow-y-auto print:overflow-visible">
           <Outlet />
         </main>
       </div>

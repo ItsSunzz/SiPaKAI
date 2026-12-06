@@ -1,15 +1,19 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   FileText,
   ArrowLeft,
+  CheckCircle,
   CheckCircle2,
+  CheckSquare,
   Clock,
   Download,
   PenTool,
   ShieldCheck,
+  AlertCircle,
   AlertTriangle,
   Calendar,
+  Building,
   Building2,
   UserCheck,
   Eraser,
@@ -19,6 +23,9 @@ import {
   Edit3,
   Lock,
   ExternalLink,
+  Maximize2,
+  HardDrive,
+  RotateCcw,
   Shield,
   Layers,
   X,
@@ -29,6 +36,7 @@ import {
 import { api } from '../services/api';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
+import DocumentDetailTabs from '../components/DocumentDetailTabs';
 
 export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
   const { id } = useParams();
@@ -41,8 +49,9 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
   const [errorMessage, setErrorMessage] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
-  // Active Tab: 'pdf' (Pratinjau PDF Asli dari Backend) | 'audit' (Alur Verifikasi TTE)
-  const [activeTab, setActiveTab] = useState('pdf');
+  // Active Tab seragam: 'rincian' | 'pratinjau' | 'alur'
+  const [activeTab, setActiveTab] = useState('rincian');
+  const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
 
   // Backend Preview PDF Blob State
   const [pdfBlobUrl, setPdfBlobUrl] = useState(null);
@@ -52,7 +61,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
 
   // Modal Signing States
   const [isSignModalOpen, setIsSignModalOpen] = useState(false);
-  const [notesInput, setNotesInput] = useState('Disetujui dan diverifikasi sesuai fisik barang.');
+  const [notesInput, setNotesInput] = useState('');
   const [pinInput, setPinInput] = useState('123456');
   const [isSigning, setIsSigning] = useState(false);
   const [signError, setSignError] = useState(null);
@@ -388,211 +397,559 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
     if (idx !== -1) currentStepIdx = idx;
   }
 
-  return (
-    <div className="w-full max-w-7xl mx-auto space-y-6 pb-20">
-      {/* Toast Alert */}
-      {successMessage && (
-        <div className="fixed top-5 right-5 z-50 p-4 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2.5 shadow-xl animate-in fade-in">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-          <span>{successMessage}</span>
-          <button
-            type="button"
-            onClick={() => setSuccessMessage(null)}
-            className="ml-3 text-emerald-600 hover:text-emerald-900"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+  const formatJabatan = (jab) => {
+    if (!jab) return '';
+    if (typeof jab === 'string') return jab;
+    return jab.nama || jab.name || '';
+  };
 
-      {/* Header Info Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div className="flex items-start gap-4">
+  const isPending = !isApproved && !isDraft && !isRejected;
+  const phItems = (doc?.items && doc.items.length > 0) ? doc.items : (d.items || []);
+  const mergedRefs = Array.isArray(d.merged_references) ? d.merged_references : [];
+  const phRefLabel = mergedRefs.length > 0 ? mergedRefs.join(', ') : refNumber;
+  const saksiText = Array.isArray(d.saksi) ? d.saksi.join(', ') : (d.saksi || '');
+  const currentStepNumber = currentStepIdx + 1;
+
+  const rawApprovalsList = [...(doc?.approvals || doc?.persetujuan || [])].sort((a, b) => Number(a.step) - Number(b.step));
+  const lastRejectIdx = rawApprovalsList.reduce(
+    (acc, a, idx) => (String(a?.aksi || a?.action || '').toLowerCase() === 'rejected' ? idx : acc),
+    -1
+  );
+  const approvalsList = !isRejected && lastRejectIdx !== -1 ? rawApprovalsList.slice(lastRejectIdx + 1) : rawApprovalsList;
+  const rejectedRecord = rawApprovalsList.find(
+    (a) => String(a?.aksi || a?.action || '').toLowerCase() === 'rejected'
+  );
+  const rejectionReasonText =
+    rejectedRecord?.catatan || rejectedRecord?.note || d.catatan_penolakan || doc?.rejection_note || '';
+
+  const userApprovalRecord =
+    doc?.verification_steps?.find(
+      (step) => Number(step.approver_id) === Number(currentUser?.id) && step.status === 'approved'
+    ) ||
+    approvalsList.find(
+      (a) =>
+        Number(a.approver_id || a.user_id || a.approver?.id) === Number(currentUser?.id) &&
+        (a.aksi === 'approved' || a.action === 'APPROVED' || a.action === 'approved')
+    );
+
+  const phSteps = [
+    {
+      step: 0,
+      badgeLabel: 'Pelaksana',
+      title: 'Dilakukan: Pelaksana Penghapusan Aset',
+      name: d.nama_pelaksana || doc?.requester?.nama || doc?.requester?.name || 'Petugas Pelaksana TI',
+      nip: d.nipp_pelaksana || doc?.requester?.nip || '-',
+      jabatan: d.jabatan_pelaksana || 'Pelaksana TI',
+      desc: `Pelaksanaan pencatatan penghapusan aset TI di lokasi ${d.lokasi || '-'}.`,
+      isApproved: !isDraft,
+      isRejected: false,
+      isCurrent: isDraft,
+    },
+    {
+      step: 1,
+      badgeLabel: 'Tahap 1',
+      title: 'Tahap 1: Disetujui (Verifikator I)',
+      name: v1User ? (v1User.nama || v1User.name) : 'Pejabat Penyetuju (Verifikator I)',
+      nip: v1User?.nip || '',
+      jabatan: formatJabatan(v1User?.jabatan) || 'Verifikator I (Penyetuju)',
+      desc: 'Verifikasi kelengkapan daftar aset & kesesuaian Berita Acara Pemusnahan (DSP-02).',
+      isApproved:
+        isApproved ||
+        (Array.isArray(doc?.verification_steps)
+          ? doc.verification_steps.find((s) => Number(s.step) === 1)?.status === 'approved'
+          : currentStepIdx > 0),
+      isRejected:
+        Array.isArray(doc?.verification_steps)
+          ? doc.verification_steps.find((s) => Number(s.step) === 1)?.status === 'rejected'
+          : isRejected && currentStepIdx === 0,
+      isCurrent: isPending && currentStepIdx === 0,
+    },
+    {
+      step: 2,
+      badgeLabel: 'Tahap 2',
+      title: 'Tahap 2: Mengetahui (Verifikator II)',
+      name: v2User ? (v2User.nama || v2User.name) : 'Pejabat Mengetahui (Verifikator II)',
+      nip: v2User?.nip || '',
+      jabatan: formatJabatan(v2User?.jabatan) || 'Verifikator II (Mengetahui)',
+      desc: 'Pengesahan akhir penghapusan aktiva TI untuk pencatatan arsip resmi.',
+      isApproved:
+        isApproved ||
+        (Array.isArray(doc?.verification_steps)
+          ? doc.verification_steps.find((s) => Number(s.step) === 2)?.status === 'approved'
+          : false),
+      isRejected:
+        Array.isArray(doc?.verification_steps)
+          ? doc.verification_steps.find((s) => Number(s.step) === 2)?.status === 'rejected'
+          : isRejected && currentStepIdx === 1,
+      isCurrent: isPending && currentStepIdx === 1,
+    },
+  ];
+
+  const activeApproverStep = phSteps.find((s) => s.step === currentStepNumber) || phSteps[1];
+  const currentApproverDisplayName = activeApproverStep?.name || 'Pejabat Verifikator';
+
+  const handleDownloadPdf = () => {
+    if (!pdfBlobUrl) return;
+    const a = document.createElement('a');
+    a.href = pdfBlobUrl;
+    a.download = `Formulir_Penghapusan_Aset_TI_${docNumber.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleQuickRejectFromPanel = () => {
+    if (notesInput.trim()) {
+      setRejectReason(notesInput.trim());
+    }
+    setIsRejectModalOpen(true);
+  };
+
+  return (
+    <div className="w-full max-w-7xl mx-auto pb-16 space-y-6">
+      {/* 1. Header Navigation & Breadcrumbs (Seragam dengan Permohonan Pemusnahan) */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
+        <div>
+          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+            <Link to="/" className="hover:text-blue-600 transition-colors">Beranda</Link>
+            <span>/</span>
+            <Link to="/penghapusan" className="hover:text-blue-600 transition-colors">
+              Penghapusan Aset TI
+            </Link>
+            <span>/</span>
+            <span className="text-slate-800 font-semibold font-mono">{docNumber}</span>
+          </div>
+          <h1 className="text-2xl md:text-3xl font-extrabold text-[#0b2046] tracking-tight">
+            Telaah &amp; Disposisi Penghapusan Aset TI
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Formulir Penghapusan Aset Teknologi Informasi [DSP - 03 • FR.SM/TI/015.007/10-2020] PT Kereta Api Indonesia (Persero)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
           <button
             type="button"
             onClick={() => navigate('/penghapusan')}
-            className="p-2.5 bg-slate-50 hover:bg-slate-100 rounded-xl border border-slate-200 text-slate-600 transition-colors shadow-2xs mt-1"
-            title="Kembali ke Daftar Formulir"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
+            <span>Kembali ke Daftar</span>
           </button>
+
+          {isDraft && (
+            <button
+              type="button"
+              onClick={() => navigate(`/penghapusan/${doc.id}/edit`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+            >
+              <Edit3 className="w-4 h-4" />
+              <span>Edit Draf</span>
+            </button>
+          )}
+
+          {canRevise && (
+            <button
+              type="button"
+              onClick={() => navigate(`/penghapusan/${doc.id}/revisi`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Formulir Revisi</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={!pdfBlobUrl}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>{isApproved ? 'Unduh Formulir Penghapusan PDF' : 'Unduh Draft PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Notifications Banner */}
+      {errorMessage && (
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center gap-3 text-xs font-medium animate-in fade-in">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="ml-auto font-bold text-rose-600">✕</button>
+        </div>
+      )}
+
+      {successMessage && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex items-center gap-3 text-xs font-semibold animate-in fade-in">
+          <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+          <span>{successMessage}</span>
+          <button type="button" onClick={() => setSuccessMessage(null)} className="ml-auto font-bold text-emerald-600">✕</button>
+        </div>
+      )}
+
+      {/* 3. Status Bar Banner (Seragam dengan Permohonan Pemusnahan) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4.5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-[#f05a22] shrink-0">
+            <FileText className="w-5 h-5" />
+          </div>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 bg-blue-50 text-blue-700 font-bold text-xs rounded border border-blue-200">
-                DSP-03 &bull; FR.SM/TI/015.007/10-2020
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono text-sm font-extrabold text-[#0b2046]">{docNumber}</span>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                DSP-03: Penghapusan Aset TI
               </span>
-              <span className="text-xs text-slate-400">Versi: 02-2020</span>
-              {isApproved && (
-                <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 font-bold text-xs rounded-full border border-emerald-200 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Sah &amp; Disetujui Penuh</span>
-                </span>
-              )}
-              {!isApproved && !isDraft && (
-                <span className="px-2.5 py-0.5 bg-orange-50 text-orange-700 font-bold text-xs rounded-full border border-orange-200 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Dalam Proses Verifikasi</span>
-                </span>
-              )}
-              {isDraft && (
-                <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 font-bold text-xs rounded-full border border-slate-300 flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Draf Formulir</span>
+              {(d.is_revised || d.catatan_revisi) && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                  Revisi #{d.revisi_ke || 1}
                 </span>
               )}
             </div>
-
-            <h1 className="text-2xl font-bold text-[#0b2046] mt-1.5 flex items-center gap-3">
-              {docNumber}
-            </h1>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1">
-              <span>No. Ref: <strong className="text-slate-700">{refNumber}</strong></span>
-              <span>&bull;</span>
-              <span>Tanggal: <strong className="text-slate-700">{formattedDate}</strong></span>
-              <span>&bull;</span>
-              <span>Pelaksana: <strong className="text-slate-700">{d.nama_pelaksana || doc?.requester?.name || 'Petugas TI'}</strong></span>
-              <span>&bull;</span>
-              <span>Lokasi: <strong className="text-slate-700">{d.lokasi || '-'}</strong></span>
+            <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+              <span>Tanggal: <strong>{formattedDate}</strong></span>
+              <span>•</span>
+              <span>Pelaksana: <strong>{d.nama_pelaksana || doc?.requester?.name || 'Petugas TI'}</strong></span>
+              <span>•</span>
+              <span>Lokasi: <strong>{d.lokasi || '-'}</strong></span>
             </div>
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={isGeneratingPdf}
-            className="p-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 rounded-xl transition-colors shadow-2xs"
-            title="Segarkan Dokumen"
+        <div className="flex items-center gap-3">
+          <div className="text-right hidden sm:block">
+            <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Status Dokumen Saat Ini</span>
+            <span className="text-xs font-bold text-slate-800">
+              {isDraft
+                ? 'Dokumen Berstatus Draf (Belum Diajukan)'
+                : isApproved
+                ? 'Telah Disetujui Penuh & Sah'
+                : isRejected
+                ? 'Ditolak / Perlu Revisi'
+                : `Tahap ${currentStepNumber}: ${currentApproverDisplayName}`}
+            </span>
+          </div>
+
+          <span
+            className={`px-3 py-1.5 rounded-full text-xs font-bold border inline-flex items-center gap-2 ${
+              isDraft
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : isPending
+                ? 'bg-orange-50 text-orange-700 border-orange-200'
+                : isApproved
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border-rose-200'
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 ${isGeneratingPdf ? 'animate-spin' : ''}`} />
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePrintDocument}
-            className="flex items-center gap-2 px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors shadow-2xs"
-          >
-            <Printer className="w-4 h-4 text-slate-500" />
-            <span>Cetak Dokumen</span>
-          </button>
-
-          {pdfBlobUrl && (
-            <a
-              href={pdfBlobUrl}
-              download={`Formulir_Penghapusan_Aset_TI_${docNumber}.pdf`}
-              className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
-            >
-              <Download className="w-4 h-4" />
-              <span>Unduh PDF Resmi</span>
-            </a>
-          )}
-
-          {isDraft && (
-            <>
-              <button
-                type="button"
-                onClick={() => navigate(`/penghapusan/${doc.id}/edit`)}
-                className="flex items-center gap-2 px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
-              >
-                <Edit3 className="w-4 h-4" />
-                <span>Ubah Draf</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsSignModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-xl text-xs font-bold transition-colors shadow-sm shadow-[#f05a22]/30"
-              >
-                <ShieldCheck className="w-4 h-4 text-white" />
-                <span>Tanda Tangani &amp; Ajukan</span>
-              </button>
-            </>
-          )}
-
-          {canApprove && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsRejectModalOpen(true)}
-                className="flex items-center gap-2 px-3.5 py-2.5 bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold transition-colors shadow-2xs"
-              >
-                <XCircle className="w-4 h-4 text-rose-600" />
-                <span>Tolak / Revisi</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsSignModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-xl text-xs font-bold transition-colors shadow-sm shadow-[#f05a22]/30"
-              >
-                <ShieldCheck className="w-4 h-4 text-white" />
-                <span>Beri Persetujuan &amp; TTE</span>
-              </button>
-            </div>
-          )}
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isDraft
+                  ? 'bg-amber-500'
+                  : isPending
+                  ? 'bg-orange-500 animate-pulse'
+                  : isApproved
+                  ? 'bg-emerald-500'
+                  : 'bg-rose-500'
+              }`}
+            ></span>
+            <span>
+              {isDraft
+                ? 'Draf Pengajuan'
+                : isPending
+                ? `Tahap ${currentStepNumber}: ${currentApproverDisplayName}`
+                : isApproved
+                ? 'Selesai Disetujui'
+                : 'Ditolak / Perlu Revisi'}
+            </span>
+          </span>
         </div>
       </div>
 
-      {/* Referensi DSP-01, Stepper Verifikasi & Revisi Dokumen */}
+      {/* Referensi DSP-02 & Banner Revisi Dokumen (Tanpa Duplikasi Stepper di Atas Tab) */}
       <DocumentRevisionSection
         doc={doc}
         user={user}
         editRevisiPath={`/penghapusan/${doc.id}/revisi`}
         onRevised={loadData}
+        hideSteps
+        fullWidth
       />
 
-      {/* Tabs View */}
-      <div className="flex border-b border-slate-200 bg-white px-6 pt-3 rounded-t-2xl shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setActiveTab('pdf')}
-          className={`flex items-center gap-2 px-4 py-3 border-b-2 text-xs font-bold transition-all ${
-            activeTab === 'pdf'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>Pratinjau Dokumen PDF Resmi (DSP-03)</span>
-        </button>
+      {/* 4. Navigasi 3 Tab Seragam: Rincian, Pratinjau, dan Alur (Ukuran Sama) */}
+      <DocumentDetailTabs
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        alurBadge={canApprove || isDraft ? 'Perlu Aksi' : null}
+      />
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('audit')}
-          className={`flex items-center gap-2 px-4 py-3 border-b-2 text-xs font-bold transition-all ${
-            activeTab === 'audit'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          <span>Alur Verifikasi TTE &amp; Saksi</span>
-        </button>
-      </div>
+      {/* === TAB 1: RINCIAN FORMULIR PENGHAPUSAN & DAFTAR ASET (SERAGAM DENGAN DSP-01) === */}
+      {activeTab === 'rincian' && (
+        <div className="space-y-6">
+          {/* Bagian 1: Informasi Pelaksana & Referensi Penghapusan */}
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="border-l-4 border-[#0b2046] px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
+                <Building className="w-4 h-4 text-[#f05a22]" />
+                <span>Informasi Pelaksana &amp; Formulir Penghapusan Aset</span>
+              </h3>
+              <span className="px-2.5 py-0.5 bg-blue-50 text-blue-700 text-[10px] font-bold rounded border border-blue-100 flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" /> FR.SM/TI/015.007/10-2020
+              </span>
+            </div>
 
-      {/* TAB 1: PDF VIEWER */}
-      {activeTab === 'pdf' && (
-        <div className="bg-white rounded-b-2xl border-x border-b border-slate-200 p-6 shadow-xs">
-          <div className="w-full h-[850px] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative">
+            <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-4">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Pelaksana Penghapusan Aset
+                  </label>
+                  <div className="font-extrabold text-slate-900 text-sm mt-0.5">
+                    {d.nama_pelaksana || doc?.requester?.nama || doc?.requester?.name || 'Petugas Pelaksana TI'}
+                  </div>
+                  <div className="text-xs text-slate-500 font-mono mt-0.5">
+                    NIPP: {d.nipp_pelaksana || doc?.requester?.nip || '-'}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Tanggal Pelaksanaan Penghapusan
+                  </label>
+                  <div className="font-semibold text-slate-800 text-xs mt-0.5">{formattedDate}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    Jabatan: {d.jabatan_pelaksana || 'Pelaksana TI'}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Referensi Berita Acara Pemusnahan (DSP-02)
+                  </label>
+                  <div className="font-mono text-xs font-bold text-blue-800 mt-0.5 bg-blue-50/70 p-2 rounded-lg border border-blue-200 inline-block">
+                    {phRefLabel}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Lokasi &amp; Status Kondisi Aset
+                  </label>
+                  <div className="font-semibold text-slate-800 text-xs mt-0.5">{d.lokasi || '-'}</div>
+                  <div className="text-[11px] text-slate-500 mt-1">
+                    Kondisi:{' '}
+                    <span className="px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200 font-bold">
+                      {d.status_kondisi || 'Dimusnahkan'}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Nomor Dokumen Penghapusan
+                  </label>
+                  <div className="font-mono text-xs font-bold text-[#0b2046] mt-0.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200 inline-block">
+                    {docNumber}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Saksi-Saksi Penghapusan
+                  </label>
+                  <div className="text-xs text-slate-700 font-medium mt-0.5">
+                    {saksiText || 'Belum ada data saksi tercatat.'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Bagian 2: Daftar Barang / Aset TI yang Dihapuskan */}
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="border-l-4 border-[#f05a22] px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[#f05a22]" />
+                <span>Rincian Barang / Aset TI yang Dihapuskan</span>
+              </h3>
+              <span className="px-2.5 py-0.5 bg-orange-50 text-orange-800 text-[10px] font-bold rounded border border-orange-100">
+                {phItems.length} Item Terlampir
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4 w-10 text-center">No</th>
+                    <th className="py-3 px-4">No. Inventaris</th>
+                    <th className="py-3 px-4">Nama Barang / Perangkat TI</th>
+                    <th className="py-3 px-4">Serial Number</th>
+                    <th className="py-3 px-4 text-center">Jumlah</th>
+                    <th className="py-3 px-4">Lokasi Aset</th>
+                    <th className="py-3 px-4">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {phItems.length > 0 ? (
+                    phItems.map((it, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3.5 px-4 text-center text-slate-400 font-bold">{idx + 1}</td>
+                        <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
+                          {it.no_inventaris || it.id_aset || `AST-KAI-${idx + 1}`}
+                        </td>
+                        <td className="py-3.5 px-4 font-extrabold text-[#0b2046]">
+                          {it.nama_barang || it.nama_aset || 'Aset TI'}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-slate-600">
+                          {it.serial_nomor || it.serial_number || '-'}
+                        </td>
+                        <td className="py-3.5 px-4 text-center font-semibold text-slate-700">
+                          {it.jumlah || 1}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700">{it.lokasi_aset || d.lokasi || '-'}</td>
+                        <td className="py-3.5 px-4 text-slate-600">{it.keterangan || '-'}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        Belum ada rincian barang/aset tercatat pada formulir penghapusan ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px]">
+                Seluruh barang/aset di atas telah melalui tahap Berita Acara Pemusnahan [DSP-02] dan diajukan untuk penghapusan aktiva TI.
+              </span>
+              <span className="text-[11px] font-bold text-slate-700">
+                Kondisi: {d.status_kondisi || 'Dimusnahkan'}
+              </span>
+            </div>
+          </section>
+
+          {/* Bagian 3: Pernyataan Penghapusan Aset & Kepatuhan */}
+          <section className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#0b2046] uppercase tracking-wider">
+              <HardDrive className="w-4 h-4 text-blue-600" />
+              <span>Protokol Penghapusan Aktiva &amp; Rekonsiliasi Inventaris TI</span>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Formulir Penghapusan Aset Teknologi Informasi [DSP-03] merupakan tahap akhir dari rangkaian penghapusan aset TI PT Kereta Api Indonesia (Persero). Setelah disetujui penuh oleh pejabat Penyetuju dan Mengetahui, daftar perangkat ini resmi dikeluarkan dari daftar inventaris aktif perusahaan.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                <Check className="w-3.5 h-3.5 text-emerald-600" /> Mengacu BA Pemusnahan (DSP-02 Approved)
+              </span>
+              <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                <Check className="w-3.5 h-3.5 text-emerald-600" /> Rekonsiliasi Aktiva SAP
+              </span>
+              <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                <Check className="w-3.5 h-3.5 text-emerald-600" /> Disaksikan Saksi Penghapusan
+              </span>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* === TAB 2: PRATINJAU DOKUMEN RESMI PDF (SERAGAM DENGAN DSP-01) === */}
+      {activeTab === 'pratinjau' && (
+        <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          {/* PDF Toolbar */}
+          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#f05a22]" />
+              <span className="text-xs font-bold text-slate-800">
+                Pratinjau Format Penghapusan Aset TI [DSP-03]
+              </span>
+              <span className="text-[10px] text-slate-500 font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
+                {docNumber}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => generateBackendPdfPreview(doc)}
+                disabled={isGeneratingPdf}
+                title="Segarkan Tampilan PDF"
+                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isGeneratingPdf ? 'animate-spin text-[#f05a22]' : ''}`} />
+                <span className="hidden sm:inline text-[11px]">Segarkan</span>
+              </button>
+
+              {pdfBlobUrl && (
+                <a
+                  href={pdfBlobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Buka PDF di Tab Baru"
+                  className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline text-[11px]">Buka Tab Baru</span>
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setIsFullscreenPreview(true)}
+                disabled={!pdfBlobUrl}
+                title="Buka Mode Layar Penuh"
+                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 disabled:opacity-40 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline text-[11px]">Layar Penuh</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintDocument}
+                disabled={!pdfBlobUrl}
+                title="Cetak Dokumen"
+                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 disabled:opacity-40 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline text-[11px]">Cetak</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={!pdfBlobUrl}
+                className="px-3 py-1.5 bg-[#0b2046] hover:bg-[#163772] disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors shadow-2xs cursor-pointer"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Unduh PDF</span>
+              </button>
+            </div>
+          </div>
+
+          {/* PDF Frame Container */}
+          <div className="relative bg-slate-100 min-h-[760px] flex flex-col items-center justify-center">
             {isGeneratingPdf && (
-              <div className="absolute inset-0 bg-white/80 backdrop-blur-2xs flex flex-col items-center justify-center z-10">
-                <Loader2 className="w-8 h-8 text-[#0b2046] animate-spin mb-3" />
-                <p className="text-sm font-bold text-slate-800">Menghasilkan Dokumen PDF dari Server...</p>
-                <p className="text-xs text-slate-500 mt-1">Mengintegrasikan stempel tanda tangan resmi dan metadata dokumen</p>
+              <div className="absolute inset-0 z-10 bg-slate-50/90 backdrop-blur-2xs flex flex-col items-center justify-center gap-2 text-slate-500">
+                <RefreshCw className="w-8 h-8 animate-spin text-[#f05a22]" />
+                <span className="text-xs font-bold text-slate-800">Menyiapkan pratinjau formulir resmi...</span>
+                <span className="text-[11px] text-slate-400">Merender format FR.SM/TI/015.007/10-2020 &amp; e-Sign pejabat</span>
               </div>
             )}
 
             {pdfError ? (
-              <div className="p-8 text-center max-w-md mx-auto my-20 bg-white rounded-2xl border border-rose-200 shadow-sm">
-                <AlertTriangle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
-                <h4 className="font-bold text-base text-slate-800">Gagal Merender PDF</h4>
-                <p className="text-xs text-slate-500 mt-2">{pdfError}</p>
+              <div className="p-6 bg-rose-50 border border-rose-200 rounded-2xl max-w-md text-center space-y-3 m-4">
+                <AlertTriangle className="w-8 h-8 text-rose-600 mx-auto" />
+                <h3 className="text-sm font-bold text-rose-900">Gagal Merender PDF</h3>
+                <p className="text-xs text-rose-700">{pdfError}</p>
                 <button
                   type="button"
                   onClick={() => generateBackendPdfPreview(doc)}
-                  className="mt-5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
                   Coba Muat Ulang
                 </button>
@@ -601,124 +958,378 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
               <iframe
                 ref={iframeRef}
                 src={pdfBlobUrl}
-                title="Pratinjau PDF DSP-03"
-                className="w-full h-full border-none"
+                title={`Pratinjau PDF ${docNumber}`}
+                className="w-full h-[760px] border-0 bg-white"
               />
-            ) : null}
+            ) : (
+              <div className="flex flex-col items-center justify-center gap-2 text-slate-400 text-xs">
+                <Loader2 className="w-6 h-6 animate-spin text-[#0b2046]" />
+                <span>Menghubungkan ke endpoint pratinjau PDF backend...</span>
+              </div>
+            )}
           </div>
+
+          {/* PDF Footer Info */}
+          <div className="px-5 py-3 bg-slate-50/90 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Pratinjau memuat seluruh tanda tangan elektronik (e-Sign) pelaksana, penyetuju, dan pejabat mengetahui secara langsung.</span>
+            </div>
+            <div className="font-mono text-[10px] text-slate-400 self-end sm:self-auto">
+              Status: <strong>{(doc?.status || 'DRAFT').toUpperCase()}</strong>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* === TAB 3: ALUR PERSETUJUAN BERJENJANG & OTORISASI DISPOSISI (SERAGAM DENGAN DSP-01) === */}
+      {activeTab === 'alur' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {/* Card 1: Alur Persetujuan Berjenjang + Saksi */}
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="border-l-4 border-emerald-600 px-5 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Alur Persetujuan Berjenjang</span>
+                </h3>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Pelaksana, Verifikator Penyetuju, Pejabat Mengetahui &amp; Saksi (DSP-03)
+                </p>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
+                DSP-03 TTE
+              </span>
+            </div>
+
+            <div className="p-5 space-y-3">
+              {phSteps.map((s) => (
+                <div
+                  key={s.step}
+                  className={`p-3.5 rounded-xl border transition-all ${
+                    s.isApproved
+                      ? 'bg-emerald-50/50 border-emerald-200'
+                      : s.isRejected
+                      ? 'bg-rose-50/50 border-rose-200'
+                      : s.isCurrent
+                      ? 'bg-white border-blue-400 shadow-xs ring-2 ring-blue-100'
+                      : 'bg-slate-50/80 border-slate-200 opacity-75'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 shrink-0">
+                      {s.isApproved ? (
+                        <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                          <CheckCircle className="w-3.5 h-3.5" />
+                        </div>
+                      ) : s.isRejected ? (
+                        <div className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center">
+                          <XCircle className="w-3.5 h-3.5" />
+                        </div>
+                      ) : s.isCurrent ? (
+                        <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[10px] animate-pulse">
+                          {s.step === 0 ? 'P' : s.step}
+                        </div>
+                      ) : (
+                        <div className="w-5 h-5 rounded-full bg-slate-300 text-slate-600 flex items-center justify-center">
+                          <Lock className="w-3 h-3" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-xs text-slate-900">{s.title}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0 ${
+                            s.isApproved
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : s.isRejected
+                              ? 'bg-rose-100 text-rose-800'
+                              : s.isCurrent
+                              ? 'bg-blue-100 text-blue-900'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {s.isApproved
+                            ? s.step === 0 ? 'Diajukan' : 'Disetujui'
+                            : s.isRejected
+                            ? 'Ditolak'
+                            : s.isCurrent
+                            ? 'Giliran Aktif'
+                            : 'Terkunci'}
+                        </span>
+                      </div>
+
+                      <div className="text-[11px] font-bold text-[#0b2046] mt-1 truncate">
+                        {s.name}{s.jabatan ? ` (${s.jabatan})` : ''}
+                      </div>
+
+                      {s.nip && s.nip !== '-' && (
+                        <div className="text-[10px] text-slate-500 font-medium truncate">
+                          NIPP: {s.nip}
+                        </div>
+                      )}
+
+                      <p className="text-[10px] text-slate-500 mt-1 leading-snug">{s.desc}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {/* Saksi-Saksi Box */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Saksi - Saksi Penghapusan Aset</span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {saksiText || 'Belum ada data saksi tercatat.'}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 2: Panel Tindakan Otorisasi / Disposisi */}
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="border-l-4 border-[#f05a22] px-5 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-xs font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-1.5">
+                <CheckSquare className="w-4 h-4 text-[#f05a22]" />
+                <span>Otorisasi Keputusan Disposisi</span>
+              </h3>
+              <span className="text-[10px] font-bold text-orange-800 bg-orange-100 px-2 py-0.5 rounded">
+                e-Sign Ready
+              </span>
+            </div>
+
+            <div className="p-5">
+              {isDraft ? (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-amber-900">
+                  <div className="flex items-center gap-2 font-bold text-xs">
+                    <FileText className="w-4 h-4 text-amber-600" />
+                    <span>Dokumen Berstatus Draf</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    Formulir Penghapusan Aset TI ini masih tersimpan sebagai draf. Anda dapat mengubah data formulir atau langsung menandatangani &amp; mengajukan ke Verifikator I.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/penghapusan/${doc.id}/edit`)}
+                      className="py-2.5 px-3 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                      <span>Edit Draf</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsSignModalOpen(true)}
+                      className="py-2.5 px-3 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Tanda Tangani &amp; Ajukan</span>
+                    </button>
+                  </div>
+                </div>
+              ) : isPending ? (
+                canApprove ? (
+                  <div className="space-y-4">
+                    <div>
+                      <label htmlFor="ph-disposisi-notes-input" className="block text-xs font-bold text-slate-700 mb-1">
+                        Catatan Telaah Disposisi <span className="text-slate-400 font-normal">(Wajib jika menolak)</span>
+                      </label>
+                      <textarea
+                        id="ph-disposisi-notes-input"
+                        rows={3}
+                        value={notesInput}
+                        onChange={(e) => setNotesInput(e.target.value)}
+                        placeholder="Tuliskan arahan disposisi, catatan pemeriksaan aktiva, atau alasan penolakan..."
+                        className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-800 bg-white focus:ring-1 focus:ring-[#f05a22] outline-none"
+                      />
+                    </div>
+
+                    <div
+                      className={`p-3.5 border rounded-xl space-y-2 transition-all ${
+                        hasServerSignature
+                          ? 'bg-emerald-50/70 border-emerald-200'
+                          : 'bg-amber-50/70 border-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                          <ShieldCheck className={`w-4 h-4 shrink-0 ${hasServerSignature ? 'text-emerald-600' : 'text-amber-600'}`} />
+                          <span>
+                            {hasServerSignature
+                              ? `e-Sign Terdaftar: ${user?.name || 'Pejabat Verifikator'}`
+                              : `e-Sign Pejabat: ${user?.name || 'Pejabat Verifikator'}`}
+                          </span>
+                        </div>
+                        <Link
+                          to="/pengaturan"
+                          className="text-[11px] font-bold text-[#f05a22] hover:text-[#d44813] hover:underline flex items-center gap-1"
+                        >
+                          <PenTool className="w-3.5 h-3.5" />
+                          <span>{hasServerSignature ? 'Kelola di Pengaturan' : 'Unggah di Pengaturan'}</span>
+                        </Link>
+                      </div>
+                      <p className={`text-[10px] leading-relaxed ${hasServerSignature ? 'text-emerald-800/90' : 'text-amber-800/90'}`}>
+                        {hasServerSignature
+                          ? '✓ Tanda tangan digital resmi Anda telah aktif di profil. Klik Setujui Dokumen untuk membubuhkan TTE & validasi PIN.'
+                          : 'ℹ️ Anda dapat menggoreskan tanda tangan langsung atau mengunggah gambar TTD pada jendela otorisasi TTE.'}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setIsSignModalOpen(true)}
+                        disabled={isSigning || isRejecting}
+                        className="py-3 px-4 rounded-xl text-white font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all shadow-sm bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <CheckCircle className="w-4 h-4 text-white" />
+                          <span>Setujui Dokumen</span>
+                        </div>
+                        <span className="text-[10px] font-normal text-emerald-100">
+                          Validasi PIN &amp; bubuhkan TTE Tahap {currentStepNumber}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleQuickRejectFromPanel}
+                        disabled={isSigning || isRejecting}
+                        className="py-3 px-4 rounded-xl text-white font-bold text-xs flex flex-col items-center justify-center gap-1 transition-all shadow-sm bg-rose-600 hover:bg-rose-700 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <XCircle className="w-4 h-4 text-white" />
+                          <span>Tolak Dokumen</span>
+                        </div>
+                        <span className="text-[10px] font-normal text-rose-100">
+                          Hentikan &amp; kembalikan ke pemohon
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : hasUserApproved ? (
+                  <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-4.5 space-y-3.5 shadow-xs">
+                    <div className="flex items-center gap-2 font-bold text-xs text-emerald-900">
+                      <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Anda Telah Menyetujui Dokumen Ini</span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 leading-relaxed">
+                      Verifikasi dan tanda tangan digital Anda telah resmi tercatat di sistem. Tidak ada tindakan lanjutan yang perlu Anda lakukan.
+                    </p>
+                    {(userApprovalRecord?.note || userApprovalRecord?.catatan) && (
+                      <div className="text-[11px] text-slate-700 bg-white border border-emerald-100 rounded-xl p-3 shadow-2xs">
+                        <span className="font-bold block text-slate-800 mb-1 text-[10px] uppercase tracking-wider">Catatan Disposisi Anda:</span>
+                        <p className="italic text-slate-600">&ldquo;{userApprovalRecord.note || userApprovalRecord.catatan}&rdquo;</p>
+                      </div>
+                    )}
+                    <div className="pt-2 border-t border-emerald-200/60 text-[10px] text-emerald-800 flex items-center gap-1.5">
+                      <RefreshCw className="w-3 h-3 text-emerald-600 animate-spin shrink-0" />
+                      <span>
+                        Saat ini menunggu giliran <strong>{currentApproverDisplayName}</strong> ({activeApproverStep?.title}).
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+                    <Lock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <h4 className="text-xs font-bold text-amber-900">
+                        Otorisasi Terkunci (Menunggu Giliran)
+                      </h4>
+                      <p className="text-[11px] text-amber-800/90 mt-1 leading-relaxed">
+                        Dokumen ini saat ini sedang dalam proses verifikasi pada <strong>{activeApproverStep?.title} oleh {currentApproverDisplayName}</strong>. Anda baru dapat mengambil keputusan setelah tahapan tersebut selesai disetujui.
+                      </p>
+                    </div>
+                  </div>
+                )
+              ) : isApproved ? (
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3 text-emerald-900">
+                  <div className="flex items-center gap-2 font-bold text-xs">
+                    <CheckCircle className="w-4 h-4 text-emerald-600" />
+                    <span>Dokumen Disetujui Penuh &amp; Sah</span>
+                  </div>
+                  <p className="text-[11px] text-emerald-800 leading-relaxed">
+                    Seluruh jenjang verifikasi telah selesai dilaksanakan. Formulir Penghapusan Aset TI [DSP-03] telah resmi disetujui, ditandatangani secara digital, dan tercatat dalam Daftar Arsip Penghapusan Aset TI.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={!pdfBlobUrl}
+                    className="w-full py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <FileDown className="w-4 h-4" />
+                    <span>Unduh Formulir Penghapusan PDF</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl space-y-3 text-rose-900">
+                  <div className="flex items-center gap-2 font-bold text-xs">
+                    <XCircle className="w-4 h-4 text-rose-600" />
+                    <span>Dokumen Ditolak / Memerlukan Revisi</span>
+                  </div>
+                  {rejectionReasonText && (
+                    <div className="p-2.5 bg-white/90 border border-rose-200 rounded-lg text-[11px] text-rose-950 italic">
+                      <strong>Alasan Penolakan:</strong> &ldquo;{rejectionReasonText}&rdquo;
+                    </div>
+                  )}
+                  <p className="text-[11px] text-rose-800 leading-relaxed">
+                    Formulir Penghapusan Aset TI ini telah ditolak oleh pejabat otorisator. Silakan perbaiki data melalui Formulir Revisi untuk diajukan kembali.
+                  </p>
+                  {canRevise && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/penghapusan/${doc.id}/revisi`)}
+                      className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>Buka Formulir Revisi Penghapusan</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
-      {/* TAB 2: AUDIT & ALUR VERIFIKASI */}
-      {activeTab === 'audit' && (
-        <div className="bg-white rounded-b-2xl border-x border-b border-slate-200 p-6 shadow-xs space-y-6">
-          <div className="border-b border-slate-100 pb-3">
-            <h3 className="text-base font-bold text-[#0b2046]">Daftar Penandatangan Dokumen DSP-03</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Alur penandatanganan berantai dari pelaksana, verifikator penyetuju, pejabat yang mengetahui, hingga saksi
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* 1. Pelaksana (Dilakukan) */}
-            <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Dilakukan</span>
-                <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-bold flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Pelaksana</span>
-                </span>
+      {/* === MODAL FULLSCREEN PREVIEW DOKUMEN PDF === */}
+      {isFullscreenPreview && pdfBlobUrl && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex flex-col p-2 sm:p-6 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl w-full h-full flex flex-col shadow-2xl overflow-hidden border border-slate-700">
+            <div className="bg-[#0b2046] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <FileText className="w-5 h-5 text-[#f05a22]" />
+                <div>
+                  <h3 className="text-sm font-bold">Pratinjau Dokumen Resmi &mdash; {docNumber}</h3>
+                  <p className="text-[11px] text-slate-300">Formulir Penghapusan Aset TI [DSP-03] PT Kereta Api Indonesia (Persero)</p>
+                </div>
               </div>
-              <div className="space-y-1">
-                <h4 className="text-sm font-bold text-[#0b2046]">{d.nama_pelaksana || 'Petugas Pelaksana TI'}</h4>
-                <p className="text-xs text-slate-500 font-mono">NIPP: {d.nipp_pelaksana || '-'}</p>
-                <p className="text-xs text-slate-600">{d.jabatan_pelaksana || 'Pelaksana TI'}</p>
-              </div>
-              <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-500">
-                <span>Lokasi: {d.lokasi || '-'}</span>
-              </div>
-            </div>
-
-            {/* 2. Verifikator 1 (Disetujui) */}
-            <div className={`p-5 rounded-2xl border space-y-3 ${
-              isApproved || currentStepIdx > 0
-                ? 'border-emerald-200 bg-emerald-50/30'
-                : 'border-slate-200 bg-slate-50/60'
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Disetujui</span>
-                {isApproved || currentStepIdx > 0 ? (
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded text-[11px] font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Disetujui</span>
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 bg-orange-100 text-orange-800 border border-orange-200 rounded text-[11px] font-bold flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    <span>Menunggu</span>
-                  </span>
-                )}
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-sm font-bold text-[#0b2046]">
-                  {v1User ? (v1User.nama || v1User.name) : 'Pejabat Penyetuju (Verifikator I)'}
-                </h4>
-                <p className="text-xs text-slate-500 font-mono">NIPP: {v1User?.nip || '-'}</p>
-                <p className="text-xs text-slate-600">
-                  {v1User ? (typeof v1User.jabatan === 'object' ? v1User.jabatan?.nama : (v1User.jabatan || 'Penyetuju')) : 'Verifikator I'}
-                </p>
-              </div>
-              <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-500">
-                <span>Tahap 1 Verifikasi TTE</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="px-3 py-1.5 bg-[#f05a22] hover:bg-[#d44813] text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>Unduh PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreenPreview(false)}
+                  className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+                  title="Tutup Layar Penuh"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
             </div>
-
-            {/* 3. Verifikator 2 (Mengetahui) */}
-            <div className={`p-5 rounded-2xl border space-y-3 ${
-              isApproved
-                ? 'border-emerald-200 bg-emerald-50/30'
-                : 'border-slate-200 bg-slate-50/60'
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Mengetahui</span>
-                {isApproved ? (
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded text-[11px] font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Mengetahui</span>
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 bg-slate-100 text-slate-700 border border-slate-300 rounded text-[11px] font-bold flex items-center gap-1">
-                    <Clock className="w-3 h-3 text-slate-500" />
-                    <span>Tahap 2</span>
-                  </span>
-                )}
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-sm font-bold text-[#0b2046]">
-                  {v2User ? (v2User.nama || v2User.name) : 'Pejabat Mengetahui (Verifikator II)'}
-                </h4>
-                <p className="text-xs text-slate-500 font-mono">NIPP: {v2User?.nip || '-'}</p>
-                <p className="text-xs text-slate-600">
-                  {v2User ? (typeof v2User.jabatan === 'object' ? v2User.jabatan?.nama : (v2User.jabatan || 'Pimpinan Unit')) : 'Verifikator II'}
-                </p>
-              </div>
-              <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-500">
-                <span>Tahap 2 Pengesahan Akhir</span>
-              </div>
+            <div className="flex-1 bg-slate-100 relative">
+              <iframe src={pdfBlobUrl} className="w-full h-full border-0" title={`Fullscreen ${docNumber}`} />
             </div>
-          </div>
-
-          {/* Saksi Box */}
-          <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-blue-600" />
-              <span>Saksi - Saksi Penghapusan Aset</span>
-            </h4>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {Array.isArray(d.saksi)
-                ? d.saksi.join(', ')
-                : (d.saksi || 'Belum ada data saksi tercatat.')}
-            </p>
           </div>
         </div>
       )}

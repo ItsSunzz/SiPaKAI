@@ -6,6 +6,7 @@ import {
   RefreshCw,
   FileText,
   CheckCircle,
+  CheckCircle2,
   XCircle,
   CheckSquare,
   Square,
@@ -24,13 +25,25 @@ import { api } from '../services/api';
 import DocumentImportActions from '../components/DocumentImportActions';
 import ModuleTabHeader from '../components/ModuleTabHeader';
 
+// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+const isFullyApprovedDoc = (doc) => {
+  const st = String(doc?.status || '').toLowerCase();
+  if (st !== 'approved' && st !== 'signed' && st !== 'selesai') return false;
+  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
+    return doc.verification_steps.every(
+      (step) => String(step.status || '').toLowerCase() === 'approved'
+    );
+  }
+  return true;
+};
+
 export default function PenghapusanListPage({ user, defaultTab = 'permohonan' }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Sesuai urutan tahapan proses (Permohonan Pemusnahan DSP-01 -> Berita Acara Pemusnahan DSP-02 -> Penghapusan Aset DSP-03):
-  // - Tab 1: Daftar Permohonan (HANYA menampilkan Berita Acara Pemusnahan DSP-02 yang sudah berstatus APPROVED, tidak melompati proses ke DSP-01)
-  // - Tab 2: Daftar Arsip Berita Acara / Formulir Penghapusan Aset (DSP-03)
+  // Sesuai urutan tahapan proses (DSP-01 -> DSP-02 -> DSP-03) & alur tab:
+  // - Tab 1: Daftar Permohonan -> pengajuan DSP-03 yang BELUM selesai disetujui semua verifikator + antrean DSP-02 Approved siap dibuat DSP-03
+  // - Tab 2: Daftar Arsip Berita Acara -> hanya DSP-03 yang SUDAH disetujui semua verifikator
   const [activeTab, setActiveTab] = useState(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('tab') === 'arsip' || params.get('tab') === 'ba') return 'arsip';
@@ -76,12 +89,11 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         api.getDocuments({ type: 'dsp03' }).catch(() => ({ data: [] })),
       ]);
 
-      // 1. Tab 1: Daftar Permohonan / Dasar Penghapusan — HANYA Berita Acara Pemusnahan (DSP-02) yang sudah berstatus APPROVED
+      // 1. Berita Acara Pemusnahan (DSP-02) yang sudah berstatus APPROVED (strictly sequential, tidak melompat ke DSP-01)
       const raw02 = Array.isArray(resDsp02) ? resDsp02 : resDsp02?.data || [];
       const strictlyApproved02 = raw02.filter((doc) => {
-        const st = String(doc.status || '').toLowerCase();
         return (
-          (st === 'approved' || st === 'signed') &&
+          isFullyApprovedDoc(doc) &&
           (!doc.type || String(doc.type).toLowerCase() === 'dsp02')
         );
       });
@@ -107,13 +119,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           inventory_code:
             firstItem?.id_aset ||
             firstItem?.no_inventaris ||
-            firstItem?.code ||
-            firstItem?.kode_aset ||
-            firstItem?.snapshot_aset?.code ||
-            firstItem?.asset_snapshot?.code ||
             doc.data?.id_aset ||
-            doc.data?.no_inventaris ||
-            `IT-${doc.id}`,
+            `AST-KAI-${doc.id}`,
           type: 'dsp02',
           category_label:
             itemsArr.length > 1
@@ -145,7 +152,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
       });
       setApprovedDsp02Docs(mapped02);
 
-      // 2. Tab 2: Daftar Arsip Berita Acara / Formulir Penghapusan Aset (DSP-03)
+      // 2. Dokumen Penghapusan Aset (DSP-03)
       const raw03 = Array.isArray(resDsp03) ? resDsp03 : resDsp03?.data || [];
       const onlyDsp03 = raw03.filter(
         (doc) => !doc.type || String(doc.type).toLowerCase() === 'dsp03'
@@ -201,8 +208,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         const mergedRefs = Array.isArray(doc.data?.merged_references)
           ? doc.data.merged_references
           : [];
-        const isApprovedOrSigned =
-          doc.status === 'approved' || doc.status === 'signed';
+        const fullyApproved = isFullyApprovedDoc(doc);
 
         return {
           ...doc,
@@ -252,11 +258,12 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           }),
           raw_date: doc.data?.tanggal || doc.submitted_at || doc.created_at,
           status: doc.status || 'in_review',
+          is_fully_approved: fullyApproved,
           penyetuju_id: doc.penyetuju_id,
           current_step: currentStepNumber,
           current_approver_name: approverName,
-          status_label: isApprovedOrSigned
-            ? 'Diarsipkan & Sah (TTE)'
+          status_label: fullyApproved
+            ? 'Disetujui Semua Verifikator (Diarsipkan)'
             : doc.status === 'rejected'
             ? 'Ditolak / Revisi'
             : doc.status === 'draft'
@@ -290,10 +297,17 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
     }
   };
 
-  const activeDataset = activeTab === 'permohonan' ? approvedDsp02Docs : dsp03Docs;
+  // Pemisahan alur sesuai status verifikasi semua verifikator:
+  // - Belum selesai disetujui semua verifikator -> Tab 1 (Daftar Permohonan)
+  // - Sudah disetujui semua verifikator -> Tab 2 (Daftar Arsip Berita Acara)
+  const dsp03InProgressDocs = dsp03Docs.filter((d) => !d.is_fully_approved);
+  const dsp03ArsipApprovedDocs = dsp03Docs.filter((d) => d.is_fully_approved);
 
-  // Filtered documents
-  const filteredDocuments = activeDataset.filter((doc) => {
+  const activeDsp03Dataset =
+    activeTab === 'permohonan' ? dsp03InProgressDocs : dsp03ArsipApprovedDocs;
+
+  // Filtered DSP-03 documents
+  const filteredDocuments = activeDsp03Dataset.filter((doc) => {
     const q = searchQuery.toLowerCase().trim();
     const matchQuery =
       !q ||
@@ -305,13 +319,11 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
       doc.lokasi?.toLowerCase().includes(q);
 
     const matchStatus =
-      activeTab === 'permohonan'
-        ? doc.status === 'approved'
+      activeTab === 'arsip'
+        ? true
         : statusFilter === 'all' ||
           (statusFilter === 'in_review' &&
             (doc.status === 'in_review' || doc.status === 'pending')) ||
-          (statusFilter === 'approved' &&
-            (doc.status === 'approved' || doc.status === 'signed')) ||
           (statusFilter === 'draft' &&
             (doc.status === 'draft' || doc.status === 'draf')) ||
           (statusFilter === 'rejected' &&
@@ -325,18 +337,33 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
     return matchQuery && matchStatus && matchUnit;
   });
 
-  // Dynamic metrics for current tab
-  const totalCount = activeDataset.length;
-  const pendingCount = activeDataset.filter(
+  // Filtered approved DSP-02 ready to be pulled into DSP-03 (shown in Tab 1)
+  const filteredApprovedDsp02 = approvedDsp02Docs.filter((doc) => {
+    const q = searchQuery.toLowerCase().trim();
+    const matchQuery =
+      !q ||
+      doc.number?.toLowerCase().includes(q) ||
+      doc.ref_number?.toLowerCase().includes(q) ||
+      doc.inventory_code?.toLowerCase().includes(q) ||
+      doc.nama_pelaksana?.toLowerCase().includes(q) ||
+      doc.category_label?.toLowerCase().includes(q) ||
+      doc.lokasi?.toLowerCase().includes(q);
+    const matchUnit =
+      unitFilter === 'all' ||
+      doc.lokasi?.toLowerCase().includes(unitFilter.toLowerCase());
+    return matchQuery && matchUnit;
+  });
+
+  // Overall module metrics
+  const totalCount = dsp03Docs.length;
+  const pendingCount = dsp03InProgressDocs.filter(
     (d) => d.status === 'in_review' || d.status === 'pending'
   ).length;
-  const approvedCount = activeDataset.filter(
-    (d) => d.status === 'approved' || d.status === 'signed'
-  ).length;
-  const rejectedCount = activeDataset.filter(
+  const approvedCount = dsp03ArsipApprovedDocs.length;
+  const rejectedCount = dsp03InProgressDocs.filter(
     (d) => d.status === 'rejected' || d.status === 'ditolak'
   ).length;
-  const draftCount = activeDataset.filter(
+  const draftCount = dsp03InProgressDocs.filter(
     (d) => d.status === 'draft' || d.status === 'draf'
   ).length;
 
@@ -480,8 +507,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             {activeTab === 'permohonan'
-              ? 'Tab 1: Daftar Berita Acara Pemusnahan (DSP-02) yang telah berstatus Approved sebagai dasar berurutan pembuatan Penghapusan Aset (DSP-03).'
-              : 'Tab 2: Daftar Arsip Formulir / Berita Acara Penghapusan Aset TI (DSP-03) yang telah dibuat dan diarsipkan.'}
+              ? 'Tab 1: Daftar Penghapusan Aset TI — menampilkan pengajuan Penghapusan Aset TI (DSP-03) yang belum selesai disetujui semua verifikator serta daftar Berita Acara Pemusnahan (DSP-02 Approved) siap ditarik.'
+              : 'Tab 2: Daftar Arsip Penghapusan Aset TI — menampilkan dokumen Penghapusan Aset TI (DSP-03) yang telah disetujui penuh oleh semua verifikator.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -525,15 +552,17 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           setActiveTab(tab);
           setStatusFilter('all');
         }}
-        permohonanCount={approvedDsp02Docs.length}
-        arsipCount={dsp03Docs.length}
+        permohonanCount={dsp03InProgressDocs.length}
+        arsipCount={dsp03ArsipApprovedDocs.length}
         approvedPermohonanCount={approvedDsp02Docs.length}
         selectedApprovedCount={selectedPermohonanIds.length}
         onCreateMergedBa={handleCreateMergedPenghapusan}
         onClearSelection={() => setSelectedPermohonanIds([])}
         moduleName="Berita Acara Pemusnahan (DSP-02)"
-        permohonanLabel="Daftar Permohonan / BA Pemusnahan (Disetujui)"
-        arsipLabel="Daftar Arsip Berita Acara Penghapusan"
+        permohonanLabel="Daftar Penghapusan Aset TI"
+        arsipLabel="Daftar Arsip Penghapusan Aset TI"
+        mergeActionLabel="Gabung BA DSP-02 ke Penghapusan"
+        mergeSubmitLabel="Buat 1 Penghapusan Aset Gabungan"
       />
 
       {/* Summary Cards */}
@@ -541,81 +570,78 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         <div
           onClick={() => setStatusFilter('all')}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all'
+            statusFilter === 'all' && activeTab === 'permohonan'
               ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
               : 'border-slate-200 hover:border-slate-300'
           }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              {activeTab === 'permohonan'
-                ? 'BA Pemusnahan Approved'
-                : 'Total Arsip Penghapusan'}
+              Total Penghapusan
             </p>
             <FileText className="w-5 h-5 text-slate-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-[#0b2046]">{totalCount}</h3>
-            <span className="text-xs text-slate-500 font-medium">
-              {activeTab === 'permohonan' ? 'Siap Dihapuskan' : 'Berkas DSP-03'}
-            </span>
+            <span className="text-xs text-slate-500 font-medium">Berkas DSP-03</span>
           </div>
         </div>
 
         <div
-          onClick={() => activeTab === 'arsip' && setStatusFilter('in_review')}
+          onClick={() => {
+            setActiveTab('permohonan');
+            setStatusFilter('in_review');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'in_review'
+            activeTab === 'permohonan' && statusFilter === 'in_review'
               ? 'border-orange-500 ring-1 ring-orange-500/30'
               : 'border-orange-200 hover:border-orange-300'
           }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">
-              {activeTab === 'permohonan'
-                ? 'Dipilih untuk Digabung'
-                : 'Menunggu Persetujuan'}
+              Menunggu Persetujuan
             </p>
             <div className="w-6 h-6 rounded-full bg-orange-100 flex items-center justify-center">
               <Clock className="w-3.5 h-3.5 text-orange-600" />
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-orange-600">
-              {activeTab === 'permohonan' ? selectedPermohonanIds.length : pendingCount}
-            </h3>
-            <span className="text-xs text-orange-700/80 font-medium">
-              {activeTab === 'permohonan' ? 'Dokumen DSP-02' : 'Perlu Otorisasi'}
-            </span>
+            <h3 className="text-3xl font-black text-orange-600">{pendingCount}</h3>
+            <span className="text-xs text-orange-700/80 font-medium">Tab Permohonan</span>
           </div>
         </div>
 
         <div
-          onClick={() => setStatusFilter('approved')}
+          onClick={() => {
+            setActiveTab('arsip');
+            setStatusFilter('all');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'approved'
+            activeTab === 'arsip'
               ? 'border-emerald-500 ring-1 ring-emerald-500/30'
               : 'border-emerald-200 hover:border-emerald-300'
           }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              Disetujui / Selesai
+              Disetujui / Arsip
             </p>
             <CheckCircle className="w-5 h-5 text-emerald-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <h3 className="text-3xl font-black text-emerald-600">{approvedCount}</h3>
-            <span className="text-xs text-emerald-700/80 font-medium">
-              Sah &amp; De-registrasi
-            </span>
+            <span className="text-xs text-emerald-700/80 font-medium">Tab Arsip (Sah)</span>
           </div>
         </div>
 
         <div
-          onClick={() => activeTab === 'arsip' && setStatusFilter('rejected')}
+          onClick={() => {
+            setActiveTab('permohonan');
+            setStatusFilter('rejected');
+          }}
           className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'rejected'
+            activeTab === 'permohonan' && statusFilter === 'rejected'
               ? 'border-rose-500 ring-1 ring-rose-500/30'
               : 'border-rose-200 hover:border-rose-300'
           }`}
@@ -627,9 +653,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
             <XCircle className="w-5 h-5 text-rose-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-rose-600">
-              {activeTab === 'permohonan' ? 0 : rejectedCount}
-            </h3>
+            <h3 className="text-3xl font-black text-rose-600">{rejectedCount}</h3>
             <span className="text-xs text-rose-700/80 font-medium">Perlu Revisi</span>
           </div>
         </div>
@@ -645,25 +669,24 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               activeTab === 'permohonan'
-                ? 'Cari No. Berita Acara Pemusnahan (DSP-02 Approved), Pelaksana, atau Aset...'
-                : 'Cari No. Formulir Penghapusan (DSP-03), No. Ref DSP-02, atau Aset...'
+                ? 'Cari No. Penghapusan DSP-03, Berita Acara DSP-02 Approved, atau Aset...'
+                : 'Cari Arsip Penghapusan Aset (DSP-03) yang telah disetujui...'
             }
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#f05a22]"
           />
         </div>
         <div className="flex flex-wrap gap-3">
-          {activeTab === 'arsip' && (
+          {activeTab === 'permohonan' && (
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
             >
-              <option value="all">Semua Status Verifikasi</option>
+              <option value="all">Semua Status Dalam Proses</option>
               <option value="draft">
                 Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
               </option>
               <option value="in_review">Menunggu Persetujuan</option>
-              <option value="approved">Disetujui Penuh</option>
               <option value="rejected">
                 Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
               </option>
@@ -698,25 +721,154 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         )}
       </div>
 
-      {/* Main Table */}
+      {/* SECTION KHUSUS TAB 1: Berita Acara Pemusnahan (DSP-02) Approved — Dasar Berurutan untuk Penghapusan Aset */}
+      {activeTab === 'permohonan' && (
+        <div className="bg-white rounded-xl border border-emerald-200 overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 bg-emerald-50/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div>
+                <h2 className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
+                  Berita Acara Pemusnahan (DSP-02) Berstatus Approved — Siap Dibuat / Digabung ke Penghapusan Aset ({filteredApprovedDsp02.length})
+                </h2>
+                <p className="text-[11px] text-emerald-800/80">
+                  Sesuai urutan tahapan proses, Penghapusan Aset (DSP-03) hanya menarik data dari Berita Acara Pemusnahan (DSP-02) yang sudah disetujui semua verifikator (tidak melompati proses dari DSP-01).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs whitespace-nowrap min-w-[880px]">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-600 font-bold tracking-wider">
+                <tr>
+                  <th className="px-4 py-3 w-12 text-center">GABUNG</th>
+                  <th className="px-4 py-3">NOMOR BA PEMUSNAHAN (DSP-02)</th>
+                  <th className="px-4 py-3">RINCIAN ASET TI</th>
+                  <th className="px-4 py-3">TANGGAL</th>
+                  <th className="px-4 py-3">PELAKSANA &amp; LOKASI</th>
+                  <th className="px-4 py-3">STATUS</th>
+                  <th className="px-4 py-3 text-center">AKSI</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
+                      Memuat daftar Berita Acara Pemusnahan (DSP-02 Approved)...
+                    </td>
+                  </tr>
+                ) : filteredApprovedDsp02.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
+                      Belum ada Berita Acara Pemusnahan (DSP-02) yang berstatus Approved.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredApprovedDsp02.map((doc) => {
+                    const isSelectedForBa = selectedPermohonanIds.includes(doc.id);
+                    return (
+                      <tr
+                        key={`dsp02-${doc.id}`}
+                        className={`transition-colors ${
+                          isSelectedForBa
+                            ? 'bg-orange-50/60 hover:bg-orange-50'
+                            : 'hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleSelectPermohonan(doc.id)}
+                            className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
+                            title="Centang untuk menggabungkan ke 1 Formulir Penghapusan DSP-03"
+                          >
+                            {isSelectedForBa ? (
+                              <CheckSquare className="w-4 h-4 text-[#f05a22]" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-[#0b2046] font-mono text-xs">
+                            {doc.number}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Ref DSP-01: {doc.ref_number || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800 max-w-[220px] truncate">
+                            {doc.category_label}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            Tag: {doc.inventory_code}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 font-medium">{doc.date}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">{doc.nama_pelaksana}</div>
+                          <div className="text-[10px] text-slate-400">{doc.lokasi}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="px-2.5 py-1 text-[10px] font-bold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 inline-flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            <span>{doc.status_label}</span>
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(
+                                  `/penghapusan/create?mode=ba&merge_ids=${doc.id}`,
+                                  { state: { mergedDocs: [doc] } }
+                                )
+                              }
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#f05a22] hover:bg-[#d94a18] text-white transition-all shadow-2xs cursor-pointer"
+                              title="Buat Formulir Penghapusan dari BA ini"
+                              aria-label="Buat Penghapusan"
+                            >
+                              <Layers className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReview(doc)}
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
+                              title="Lihat Berita Acara Pemusnahan (DSP-02)"
+                              aria-label="Lihat Berita Acara Pemusnahan"
+                            >
+                              <Eye className="w-4 h-4 text-slate-600" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* MAIN TABLE: DSP-03 (Tab 1: Dalam Proses Verifikasi | Tab 2: Arsip Disetujui Semua Verifikator) */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
-        <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[920px]">
+        <div className="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="text-xs font-extrabold text-[#0b2046] uppercase tracking-wider">
+            {activeTab === 'permohonan'
+              ? `Pengajuan Penghapusan Aset (DSP-03) Dalam Proses Verifikasi (${filteredDocuments.length})`
+              : `Daftar Arsip Berita Acara Penghapusan Aset (DSP-03) — Disetujui Semua Verifikator (${filteredDocuments.length})`}
+          </h2>
+        </div>
+
+        <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[900px]">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
-              {activeTab === 'permohonan' && (
-                <th
-                  className="px-4 py-3.5 w-10 text-center"
-                  title="Pilih Berita Acara Pemusnahan (DSP-02) yang telah disetujui untuk digabung ke Penghapusan Aset (DSP-03)"
-                >
-                  GABUNG BA
-                </th>
-              )}
               <th className="px-4 py-3.5 w-12 text-center">NO</th>
-              <th className="px-5 py-3.5">
-                {activeTab === 'permohonan'
-                  ? 'NOMOR BA PEMUSNAHAN (DSP-02)'
-                  : 'NOMOR PENGHAPUSAN ASET (DSP-03)'}
-              </th>
+              <th className="px-5 py-3.5">NOMOR PENGHAPUSAN ASET (DSP-03)</th>
               <th className="px-5 py-3.5">TIPE DOKUMEN</th>
               <th className="px-5 py-3.5">RINCIAN ASET &amp; KONDISI</th>
               <th className="px-5 py-3.5">TANGGAL</th>
@@ -728,10 +880,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           <tbody className="divide-y divide-slate-100">
             {isLoading ? (
               <tr>
-                <td
-                  colSpan={activeTab === 'permohonan' ? 9 : 8}
-                  className="px-6 py-12 text-center text-slate-400"
-                >
+                <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                   <div className="flex items-center justify-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
                     <span>Memuat data dokumen penghapusan aset TI...</span>
@@ -740,55 +889,29 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
               </tr>
             ) : filteredDocuments.length === 0 ? (
               <tr>
-                <td
-                  colSpan={activeTab === 'permohonan' ? 9 : 8}
-                  className="px-6 py-12 text-center text-slate-400"
-                >
+                <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                   <AlertCircle className="w-6 h-6 mx-auto mb-1 text-slate-300" />
                   <span>
                     {activeTab === 'permohonan'
-                      ? 'Belum ada Berita Acara Pemusnahan (DSP-02) berstatus Approved. Penghapusan Aset (DSP-03) hanya dapat menarik dari DSP-02 yang telah disetujui.'
-                      : 'Belum ada arsip Formulir Penghapusan Aset (DSP-03) yang sesuai filter.'}
+                      ? 'Tidak ada pengajuan Penghapusan Aset (DSP-03) yang sedang dalam proses persetujuan.'
+                      : 'Belum ada arsip Penghapusan Aset (DSP-03) yang selesai disetujui semua verifikator.'}
                   </span>
                 </td>
               </tr>
             ) : (
               filteredDocuments.map((doc, idx) => {
-                const isApproved =
-                  doc.status === 'approved' || doc.status === 'signed';
+                const isApproved = doc.is_fully_approved;
                 const isPending =
                   doc.status === 'in_review' || doc.status === 'pending';
                 const isDraft = doc.status === 'draft' || doc.status === 'draf';
                 const isRejected =
                   doc.status === 'rejected' || doc.status === 'ditolak';
-                const isSelectedForBa = selectedPermohonanIds.includes(doc.id);
 
                 return (
                   <tr
                     key={doc.id || idx}
-                    className={`transition-colors ${
-                      isSelectedForBa
-                        ? 'bg-orange-50/60 hover:bg-orange-50'
-                        : 'hover:bg-slate-50/70'
-                    }`}
+                    className="hover:bg-slate-50/70 transition-colors"
                   >
-                    {activeTab === 'permohonan' && (
-                      <td className="px-4 py-3.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() => toggleSelectPermohonan(doc.id)}
-                          className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
-                          title="Centang untuk menggabungkan Berita Acara Pemusnahan (DSP-02) ini ke dalam Penghapusan Aset (DSP-03)"
-                        >
-                          {isSelectedForBa ? (
-                            <CheckSquare className="w-4 h-4 text-[#f05a22]" />
-                          ) : (
-                            <Square className="w-4 h-4" />
-                          )}
-                        </button>
-                      </td>
-                    )}
-
                     <td className="px-4 py-3.5 text-center text-slate-400 font-medium">
                       {idx + 1}
                     </td>
@@ -798,30 +921,28 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                         <span className="font-bold text-[#0b2046] font-mono text-xs">
                           {doc.number}
                         </span>
-                        {activeTab === 'arsip' && doc.merged_count > 1 && (
+                        {doc.merged_count > 1 && (
                           <span className="px-1.5 py-0.5 bg-orange-50 text-[#f05a22] border border-orange-200 rounded text-[9px] font-extrabold">
                             Gabungan {doc.merged_count} BA Pemusnahan
                           </span>
                         )}
                       </div>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        {activeTab === 'arsip'
-                          ? `Ref DSP-02: ${doc.ref_number || '-'}`
-                          : `Ref DSP-01: ${doc.ref_number || '-'}`}
+                        Ref DSP-02: {doc.ref_number || '-'}
                       </div>
                     </td>
 
                     <td className="px-5 py-3.5">
                       <span
                         className={`px-2 py-0.5 text-[10px] font-bold rounded border ${
-                          activeTab === 'permohonan'
+                          activeTab === 'arsip'
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             : 'bg-blue-50 text-[#0b2046] border-blue-200'
                         }`}
                       >
-                        {activeTab === 'permohonan'
-                          ? 'DSP-02: BA Pemusnahan Approved'
-                          : 'DSP-03: Arsip Penghapusan'}
+                        {activeTab === 'arsip'
+                          ? 'DSP-03: Arsip Penghapusan'
+                          : 'DSP-03: Pengajuan Penghapusan'}
                       </span>
                     </td>
 
@@ -890,109 +1011,99 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
 
                     <td className="px-5 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
-                        {activeTab === 'permohonan' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                navigate(
-                                  `/penghapusan/create?mode=ba&merge_ids=${doc.id}`,
-                                  { state: { mergedDocs: [doc] } }
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#f05a22] hover:bg-[#d94a18] text-white transition-all shadow-2xs cursor-pointer"
-                              title="Buat Formulir Penghapusan Aset (DSP-03) dari Berita Acara Pemusnahan (DSP-02) ini"
-                            >
-                              <Layers className="w-3.5 h-3.5" />
-                              <span>Buat Penghapusan (DSP-03)</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenReview(doc)}
-                              className="inline-flex items-center p-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
-                              title="Lihat Berita Acara Pemusnahan (DSP-02)"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
-                            </button>
-                          </>
-                        ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleQuickPreviewPdf(doc);
+                          }}
+                          className="w-8 h-8 inline-flex items-center justify-center bg-white hover:bg-slate-50 border border-slate-200 text-[#0b2046] rounded-lg transition-colors cursor-pointer shadow-2xs"
+                          title="Pratinjau PDF Resmi"
+                          aria-label="Pratinjau PDF Resmi"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
+
+                        {isDraft ? (
                           <>
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleQuickPreviewPdf(doc);
+                                navigate(`/penghapusan/${doc.id}/edit`);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-                              title="Pratinjau PDF Resmi"
+                              className="w-8 h-8 inline-flex items-center justify-center bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-lg transition-colors cursor-pointer shadow-xs"
+                              title="Edit Draf"
+                              aria-label="Edit Draf"
                             >
-                              <FileText className="w-3.5 h-3.5 text-[#0b2046]" />
-                              <span>PDF</span>
+                              <Edit3 className="w-4 h-4" />
                             </button>
-
-                            {isDraft ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigate(`/penghapusan/${doc.id}/edit`);
-                                  }}
-                                  className="px-2.5 py-1.5 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                  <span>Edit Draf</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDeleteDraft(doc.id, e)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                                  title="Hapus Draf"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </>
-                            ) : doc.can_revise ||
-                              (isRejected &&
-                                user &&
-                                (String(doc.user_id || doc.requester?.id || '') ===
-                                  String(user.id) ||
-                                  user.role === 'super_admin')) ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigate(`/penghapusan/${doc.id}/revisi`);
-                                }}
-                                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span>Revisi</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenReview(doc)}
-                                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer ${
-                                  doc.can_verify
-                                    ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white'
-                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                                }`}
-                              >
-                                {doc.can_verify ? (
-                                  <>
-                                    <CheckSquare className="w-3.5 h-3.5" />
-                                    <span>Verifikasi &amp; TTE</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Eye className="w-3.5 h-3.5 text-slate-500" />
-                                    <span>Lihat Detail</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReview(doc)}
+                              className="w-8 h-8 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                              title="Lihat Detail"
+                              aria-label="Lihat Detail"
+                            >
+                              <Eye className="w-4 h-4 text-slate-600" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteDraft(doc.id, e)}
+                              className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-lg transition-colors cursor-pointer"
+                              title="Hapus Draf"
+                              aria-label="Hapus Draf"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </>
+                        ) : doc.can_revise ||
+                          (isRejected &&
+                            user &&
+                            (String(doc.user_id || doc.requester?.id || '') ===
+                              String(user.id) ||
+                              user.role === 'super_admin')) ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/penghapusan/${doc.id}/revisi`);
+                              }}
+                              className="w-8 h-8 inline-flex items-center justify-center bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition-colors shadow-2xs cursor-pointer"
+                              title="Formulir Revisi"
+                              aria-label="Formulir Revisi"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReview(doc)}
+                              className="w-8 h-8 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                              title="Lihat Detail"
+                              aria-label="Lihat Detail"
+                            >
+                              <Eye className="w-4 h-4 text-slate-600" />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReview(doc)}
+                            className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors shadow-2xs cursor-pointer ${
+                              doc.can_verify
+                                ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                            }`}
+                            title={doc.can_verify ? 'Verifikasi & TTE' : 'Lihat Detail'}
+                            aria-label={doc.can_verify ? 'Verifikasi & TTE' : 'Lihat Detail'}
+                          >
+                            {doc.can_verify ? (
+                              <CheckSquare className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4 text-slate-600" />
+                            )}
+                          </button>
                         )}
                       </div>
                     </td>

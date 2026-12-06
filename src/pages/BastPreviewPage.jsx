@@ -29,6 +29,7 @@ import {
 import { api, fallbackDocuments } from '../services/api';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
+import DocumentDetailTabs from '../components/DocumentDetailTabs';
 
 export default function BastPreviewPage({ user, onDocumentUpdated }) {
   const { id } = useParams();
@@ -39,8 +40,8 @@ export default function BastPreviewPage({ user, onDocumentUpdated }) {
   const [errorMessage, setErrorMessage] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
-  // Active view tab: 'detail' | 'pdf'
-  const [activeTab, setActiveTab] = useState('detail');
+  // Active view tab seragam: 'rincian' | 'pratinjau' | 'alur'
+  const [activeTab, setActiveTab] = useState('rincian');
   const [isIframeLoading, setIsIframeLoading] = useState(true);
 
   // Second Party Signing Form State
@@ -488,31 +489,8 @@ export default function BastPreviewPage({ user, onDocumentUpdated }) {
           </p>
         </div>
 
-        {/* Action Buttons & Tabs */}
+        {/* Action Buttons */}
         <div className="flex items-center gap-2">
-          <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setActiveTab('detail')}
-              className={`px-3 py-1.5 rounded-md transition-all ${activeTab === 'detail'
-                  ? 'bg-white text-slate-900 shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900'
-                }`}
-            >
-              Rincian & Tanda Tangan
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('pdf')}
-              className={`px-3 py-1.5 rounded-md transition-all ${activeTab === 'pdf'
-                  ? 'bg-white text-[#f05a22] shadow-2xs font-bold'
-                  : 'text-slate-500 hover:text-slate-900'
-                }`}
-            >
-              Pratinjau PDF A4
-            </button>
-          </div>
-
           {isDraft && (
             <button
               type="button"
@@ -557,8 +535,70 @@ export default function BastPreviewPage({ user, onDocumentUpdated }) {
         onRevised={() => fetchDoc(false)}
       />
 
-      {/* Main Content Area */}
-      {activeTab === 'pdf' ? (
+      {/* Status Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          {isApproved ? (
+            <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-white shadow-xs">
+              <CheckCircle2 className="w-6 h-6 stroke-[2.5]" />
+            </div>
+          ) : isPendingSecondSign ? (
+            <div className="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center text-white shadow-xs">
+              <Clock className="w-5 h-5 animate-pulse" />
+            </div>
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-600">
+              <FileText className="w-5 h-5" />
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500">Status Dokumen:</span>
+              {isApproved && (
+                <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                  ✓ Disahkan & Ditandatangani Lengkap
+                </span>
+              )}
+              {isPendingSecondSign && (
+                <span className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                  Menunggu Tanda Tangan Pihak Kedua
+                </span>
+              )}
+              {isDraft && (
+                <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-slate-400"></span>
+                  Draf (Belum Disahkan)
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-600 mt-1">
+              {isApproved
+                ? 'Kedua belah pihak telah menandatangani BAST ini. Mutasi aset fisik sah tercatat dalam sistem terpadu.'
+                : isDraft
+                ? 'Dokumen ini masih berstatus draf awal dan belum ditandatangani. Pihak penyerah dapat mengedit atau melanjutkan pengesahan.'
+                : 'Dokumen telah ditandatangani oleh Pembuat BAST dan saat ini menunggu pengesahan tanda tangan pihak penerima.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs font-mono font-medium text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
+          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+          <span>Tanggal: {data.tanggal_serah_terima || doc.date || '2026-10-18'}</span>
+        </div>
+      </div>
+
+      {/* Navigasi 3 Tab Seragam: Rincian, Pratinjau, dan Alur (Ukuran Sama) */}
+      <DocumentDetailTabs
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        alurBadge={isPendingSecondSign ? 'Perlu Aksi' : null}
+      />
+
+      {/* TAB 2: PRATINJAU PDF */}
+      {activeTab === 'pratinjau' && (
         /* PDF Sheet View */
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden flex flex-col h-[80vh] relative">
           <div className="p-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center text-xs font-semibold text-slate-600 shrink-0">
@@ -593,64 +633,11 @@ export default function BastPreviewPage({ user, onDocumentUpdated }) {
             )}
           </div>
         </div>
-      ) : (
-        /* Document Details & Two-Party Signatures View */
+      )}
+
+      {/* TAB 3: ALUR PENANDATANGANAN DUA PIHAK & PENGESAHAN */}
+      {activeTab === 'alur' && (
         <div className="space-y-6">
-          {/* Status Bar */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              {isApproved ? (
-                <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-white shadow-xs">
-                  <CheckCircle2 className="w-6 h-6 stroke-[2.5]" />
-                </div>
-              ) : isPendingSecondSign ? (
-                <div className="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center text-white shadow-xs">
-                  <Clock className="w-5 h-5 animate-pulse" />
-                </div>
-              ) : (
-                <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-600">
-                  <FileText className="w-5 h-5" />
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-500">Status Dokumen:</span>
-                  {isApproved && (
-                    <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
-                      <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                      ✓ Disahkan & Ditandatangani Lengkap
-                    </span>
-                  )}
-                  {isPendingSecondSign && (
-                    <span className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-                      Menunggu Tanda Tangan Pihak Kedua
-                    </span>
-                  )}
-                  {isDraft && (
-                    <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                      Draf (Belum Disahkan)
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-600 mt-1">
-                  {isApproved
-                    ? 'Kedua belah pihak telah menandatangani BAST ini. Mutasi aset fisik sah tercatat dalam sistem terpadu.'
-                    : isDraft
-                    ? 'Dokumen ini masih berstatus draf awal dan belum ditandatangani. Pihak penyerah dapat mengedit atau melanjutkan pengesahan.'
-                    : 'Dokumen telah ditandatangani oleh Pembuat BAST dan saat ini menunggu pengesahan tanda tangan pihak penerima.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-xs font-mono font-medium text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span>Tanggal: {data.tanggal_serah_terima || doc.date || '2026-10-18'}</span>
-            </div>
-          </div>
-
           {/* TWO-PARTY SIGNATURE STATUS (BUKAN BERANTAI / TANPA APPROVAL TAHAPAN) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -972,7 +959,12 @@ export default function BastPreviewPage({ user, onDocumentUpdated }) {
               </form>
             </div>
           )}
+        </div>
+      )}
 
+      {/* TAB 1: RINCIAN SERAH TERIMA & DAFTAR BARANG */}
+      {activeTab === 'rincian' && (
+        <div className="space-y-6">
           {/* INFORMASI SERAH TERIMA */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
