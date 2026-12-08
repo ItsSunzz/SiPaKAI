@@ -28,8 +28,7 @@ export default function Sidebar({ activeMenu, onSelectMenu, onLogout, currentRol
   const [openBast, setOpenBast] = useState(activeMenu.startsWith('ho'))
 
   const item = (active) =>
-    `w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-[13px] font-medium transition-colors ${
-      active ? 'bg-[#a8390a] text-white' : 'text-slate-200 hover:bg-white/10'
+    `w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-[13px] font-medium transition-colors ${active ? 'bg-[#a8390a] text-white' : 'text-slate-200 hover:bg-white/10'
     }`
 
   const Leaf = ({ id, icon: Icon, label }) => (
@@ -59,9 +58,8 @@ export default function Sidebar({ activeMenu, onSelectMenu, onLogout, currentRol
               key={it.id}
               type="button"
               onClick={() => onSelectMenu(it.id)}
-              className={`w-full text-left text-[12px] px-2 py-1.5 rounded ${
-                activeMenu === it.id ? 'text-white font-semibold' : 'text-slate-400 hover:text-white'
-              }`}
+              className={`w-full text-left text-[12px] px-2 py-1.5 rounded ${activeMenu === it.id ? 'text-white font-semibold' : 'text-slate-400 hover:text-white'
+                }`}
             >
               {it.label}
             </button>
