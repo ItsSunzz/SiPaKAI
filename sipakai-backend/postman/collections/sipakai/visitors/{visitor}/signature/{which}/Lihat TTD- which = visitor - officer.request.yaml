@@ -1,0 +1,15 @@
+$kind: http-request
+name: "Lihat TTD: which = visitor | officer"
+url: "{{baseUrl}}/visitors/:visitor/signature/:which"
+method: GET
+headers:
+  Accept: application/octet-stream
+pathVariables:
+  - key: visitor
+    value: "4155"
+    description: The visitor ID
+  - key: which
+    value: string
+settings: {}
+examples: ./.resources/Lihat TTD- which = visitor - officer.resources/examples
+order: 1000

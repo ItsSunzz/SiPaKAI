@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/users/:user"
+method: GET
+headers:
+  Accept: application/json
+pathVariables:
+  - key: user
+    value: "4155"
+    description: The user ID
+settings: {}
+examples: ./.resources/users.show.resources/examples
+order: 1000

@@ -1,0 +1,9 @@
+$kind: http-request
+name: 'Dropdown "Tujuan Approval": jabatan berwenang, atau semua user aktif dengan ?all=1 (mis. penerima BAST)'
+url: "{{baseUrl}}/approvers"
+method: GET
+headers:
+  Accept: application/json
+settings: {}
+examples: ./.resources/Dropdown -Tujuan Approval- jabatan berwenang, atau semua user ak.resources/examples
+order: 1000

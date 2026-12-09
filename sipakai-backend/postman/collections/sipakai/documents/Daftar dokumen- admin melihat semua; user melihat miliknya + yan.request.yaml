@@ -1,0 +1,11 @@
+$kind: http-request
+name: "Daftar dokumen: admin melihat semua; user melihat miliknya + yang melibatkannya"
+url: "{{baseUrl}}/documents?per_page=20"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  per_page: "20"
+settings: {}
+examples: ./.resources/Daftar dokumen- admin melihat semua; user melihat miliknya + yan.resources/examples
+order: 4000

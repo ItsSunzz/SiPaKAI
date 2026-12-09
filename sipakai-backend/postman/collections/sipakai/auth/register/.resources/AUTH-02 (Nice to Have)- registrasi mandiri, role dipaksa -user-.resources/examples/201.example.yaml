@@ -1,0 +1,43 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/auth/register"
+  method: POST
+  headers:
+    Content-Type: application/json
+    Accept: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "nip": "string",
+        "name": "string",
+        "jabatan": "string",
+        "unit_kerja": "string",
+        "password": "stringstring",
+        "password_confirmation": "stringstring"
+      }
+response:
+  statusCode: 201
+  statusText: Created
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "user": {
+          "id": 7827,
+          "nip": "string",
+          "name": "string",
+          "jabatan": "string",
+          "unit_kerja": "string",
+          "role": "string",
+          "signature_type": "string",
+          "is_active": true,
+          "created_at": "1974-11-07T20:00:22.362Z",
+          "updated_at": "1993-01-05T18:31:26.824Z",
+          "has_signature": "string",
+          "is_approver_position": "string"
+        }
+      }
+order: 1000

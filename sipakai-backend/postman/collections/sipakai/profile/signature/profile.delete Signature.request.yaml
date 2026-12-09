@@ -1,0 +1,8 @@
+$kind: http-request
+url: "{{baseUrl}}/profile/signature"
+method: DELETE
+headers:
+  Accept: application/json
+settings: {}
+examples: ./.resources/profile.delete Signature.resources/examples
+order: 3000

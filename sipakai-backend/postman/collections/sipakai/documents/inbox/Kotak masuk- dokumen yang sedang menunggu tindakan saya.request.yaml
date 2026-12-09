@@ -1,0 +1,11 @@
+$kind: http-request
+name: "Kotak masuk: dokumen yang sedang menunggu tindakan saya"
+url: "{{baseUrl}}/documents/inbox?per_page=20"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  per_page: "20"
+settings: {}
+examples: ./.resources/Kotak masuk- dokumen yang sedang menunggu tindakan saya.resources/examples
+order: 1000

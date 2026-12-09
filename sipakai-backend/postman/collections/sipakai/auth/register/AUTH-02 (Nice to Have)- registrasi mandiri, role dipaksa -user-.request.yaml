@@ -1,0 +1,21 @@
+$kind: http-request
+name: 'AUTH-02 (Nice to Have): registrasi mandiri, role dipaksa "user"'
+url: "{{baseUrl}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "nip": "string",
+      "name": "string",
+      "jabatan": "string",
+      "unit_kerja": "string",
+      "password": "stringstring",
+      "password_confirmation": "stringstring"
+    }
+settings: {}
+examples: ./.resources/AUTH-02 (Nice to Have)- registrasi mandiri, role dipaksa -user-.resources/examples
+order: 1000

@@ -1,0 +1,22 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/users/:user"
+  method: DELETE
+  headers:
+    Accept: application/json
+  pathVariables:
+    - key: user
+      value: "4155"
+      description: The user ID
+response:
+  statusCode: 422
+  statusText: Unprocessable Entity (WebDAV) (RFC 4918)
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "message": "string"
+      }
+order: 4000

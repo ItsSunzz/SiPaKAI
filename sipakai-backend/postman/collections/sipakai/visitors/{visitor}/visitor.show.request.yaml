@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/visitors/:visitor"
+method: GET
+headers:
+  Accept: application/json
+pathVariables:
+  - key: visitor
+    value: "4155"
+    description: The visitor ID
+settings: {}
+examples: ./.resources/visitor.show.resources/examples
+order: 3000

@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/documents/:document"
+method: GET
+headers:
+  Accept: application/json
+pathVariables:
+  - key: document
+    value: "4155"
+    description: The document ID
+settings: {}
+examples: ./.resources/documents.show.resources/examples
+order: 4000

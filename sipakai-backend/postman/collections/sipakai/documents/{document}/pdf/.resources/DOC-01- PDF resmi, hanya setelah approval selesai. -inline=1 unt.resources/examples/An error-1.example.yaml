@@ -1,0 +1,23 @@
+$kind: http-example
+name: An error
+request:
+  url: "{{baseUrl}}/documents/:document/pdf"
+  method: GET
+  headers:
+    Accept: application/json
+  pathVariables:
+    - key: document
+      value: "4155"
+      description: The document ID
+response:
+  statusCode: 422
+  statusText: Unprocessable Entity (WebDAV) (RFC 4918)
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "message": "string"
+      }
+order: 5000

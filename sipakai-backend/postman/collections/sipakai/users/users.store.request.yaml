@@ -1,0 +1,21 @@
+$kind: http-request
+url: "{{baseUrl}}/users"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "nip": "string",
+      "name": "string",
+      "role": "admin",
+      "password": "stringstring",
+      "jabatan": "string",
+      "unit_kerja": null,
+      "is_active": false
+    }
+settings: {}
+examples: ./.resources/users.store.resources/examples
+order: 3000

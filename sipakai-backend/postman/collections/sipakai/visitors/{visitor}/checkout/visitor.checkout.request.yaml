@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/visitors/:visitor/checkout"
+method: PATCH
+headers:
+  Content-Type: application/json
+  Accept: application/json
+pathVariables:
+  - key: visitor
+    value: "4155"
+    description: The visitor ID
+body:
+  type: json
+  content: |-
+    {
+      "checkout_token": "string",
+      "time_out": null
+    }
+settings: {}
+examples: ./.resources/visitor.checkout.resources/examples
+order: 1000

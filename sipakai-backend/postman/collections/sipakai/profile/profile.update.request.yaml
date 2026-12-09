@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/profile"
+method: PUT
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "string",
+      "jabatan": "string",
+      "unit_kerja": "string",
+      "current_password": "string",
+      "password": "stringstring",
+      "password_confirmation": "stringstring"
+    }
+settings: {}
+examples: ./.resources/profile.update.resources/examples
+order: 2000

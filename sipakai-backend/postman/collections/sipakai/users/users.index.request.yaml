@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{baseUrl}}/users?per_page=25"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  per_page: "25"
+settings: {}
+examples: ./.resources/users.index.resources/examples
+order: 2000

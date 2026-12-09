@@ -1,0 +1,15 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/documents/:document/pdf"
+  method: GET
+  pathVariables:
+    - key: document
+      value: "4155"
+      description: The document ID
+response:
+  statusCode: 200
+  statusText: OK
+  body:
+    type: text
+    content: ""
+order: 1000

@@ -1,0 +1,16 @@
+$kind: http-request
+name: Buat dokumen (draft). Kirim submit=true + approver_id untuk langsung mengajukan
+url: "{{baseUrl}}/documents"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "type": "ho01"
+    }
+settings: {}
+examples: ./.resources/Buat dokumen (draft). Kirim submit=true + approver_id untuk lang.resources/examples
+order: 5000

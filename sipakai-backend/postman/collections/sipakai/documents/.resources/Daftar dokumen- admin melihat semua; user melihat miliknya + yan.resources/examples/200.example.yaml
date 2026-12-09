@@ -1,0 +1,88 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/documents?per_page=20"
+  method: GET
+  headers:
+    Accept: application/json
+  queryParams:
+    per_page: "20"
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "current_page": 5816,
+        "data": [
+          {
+            "id": 2578,
+            "type": "string",
+            "number": null,
+            "requester_id": 5709,
+            "parent_id": 9092,
+            "status": "string",
+            "current_approver_id": null,
+            "data": [
+              "",
+              ""
+            ],
+            "items": [
+              "",
+              ""
+            ],
+            "submitted_at": "1947-07-25T03:40:32.047Z",
+            "completed_at": null,
+            "created_at": "1972-07-13T22:25:21.710Z",
+            "updated_at": null,
+            "deleted_at": null
+          },
+          {
+            "id": 750,
+            "type": "string",
+            "number": null,
+            "requester_id": 104,
+            "parent_id": null,
+            "status": "string",
+            "current_approver_id": null,
+            "data": [
+              "",
+              ""
+            ],
+            "items": [
+              "",
+              ""
+            ],
+            "submitted_at": "1980-07-22T09:36:47.162Z",
+            "completed_at": "1963-04-26T03:06:56.285Z",
+            "created_at": "1974-10-06T13:13:43.676Z",
+            "updated_at": "1960-03-30T00:32:54.334Z",
+            "deleted_at": null
+          }
+        ],
+        "first_page_url": "string",
+        "from": null,
+        "last_page_url": null,
+        "last_page": 7168,
+        "links": [
+          {
+            "url": null,
+            "label": "string",
+            "active": true
+          },
+          {
+            "url": "string",
+            "label": "string",
+            "active": true
+          }
+        ],
+        "next_page_url": null,
+        "path": null,
+        "per_page": 9648,
+        "prev_page_url": null,
+        "to": null,
+        "total": 4507
+      }
+order: 1000

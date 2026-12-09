@@ -1,0 +1,23 @@
+$kind: http-request
+name: "WF-01/WF-02: Setuju / Tolak / Teruskan"
+url: "{{baseUrl}}/documents/:document/action"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+pathVariables:
+  - key: document
+    value: "4155"
+    description: The document ID
+body:
+  type: json
+  content: |-
+    {
+      "action": "forward",
+      "note": null,
+      "next_approver_id": null,
+      "pin": null
+    }
+settings: {}
+examples: ./.resources/WF-01-WF-02- Setuju - Tolak - Teruskan.resources/examples
+order: 1000

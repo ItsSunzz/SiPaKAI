@@ -1,0 +1,35 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/users/:user"
+  method: PUT
+  headers:
+    Content-Type: application/json
+    Accept: application/json
+  pathVariables:
+    - key: user
+      value: "4155"
+      description: The user ID
+  body:
+    type: json
+    content: |-
+      {
+        "nip": "string",
+        "name": "string",
+        "jabatan": "string",
+        "unit_kerja": null,
+        "role": "user",
+        "password": "stringstring",
+        "is_active": true
+      }
+response:
+  statusCode: 401
+  statusText: Unauthorized
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "message": "string"
+      }
+order: 2000

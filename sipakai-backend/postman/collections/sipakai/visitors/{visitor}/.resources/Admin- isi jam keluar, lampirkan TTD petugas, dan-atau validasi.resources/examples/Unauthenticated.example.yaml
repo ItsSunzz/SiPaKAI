@@ -1,0 +1,36 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/visitors/:visitor"
+  method: POST
+  headers:
+    Content-Type: multipart/form-data
+    Accept: application/json
+  pathVariables:
+    - key: visitor
+      value: "4155"
+      description: The visitor ID
+  body:
+    type: formdata
+    content:
+      - type: text
+        key: time_out
+        value: ""
+      - type: text
+        key: officer_signature
+        value: string
+        description: "Maximum file size: 2048 kilobytes."
+      - type: text
+        key: validate
+        value: "true"
+response:
+  statusCode: 401
+  statusText: Unauthorized
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "message": "string"
+      }
+order: 2000

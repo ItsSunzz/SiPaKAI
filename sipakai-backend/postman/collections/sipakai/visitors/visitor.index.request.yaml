@@ -1,0 +1,11 @@
+$kind: http-request
+url: "{{baseUrl}}/visitors?inside=false&per_page=25"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  inside: "false"
+  per_page: "25"
+settings: {}
+examples: ./.resources/visitor.index.resources/examples
+order: 3000

@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/documents/:document"
+method: DELETE
+headers:
+  Accept: application/json
+pathVariables:
+  - key: document
+    value: "4155"
+    description: The document ID
+settings: {}
+examples: ./.resources/documents.destroy.resources/examples
+order: 6000

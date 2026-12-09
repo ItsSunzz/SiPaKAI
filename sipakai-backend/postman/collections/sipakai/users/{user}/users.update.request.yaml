@@ -1,0 +1,25 @@
+$kind: http-request
+url: "{{baseUrl}}/users/:user"
+method: PUT
+headers:
+  Content-Type: application/json
+  Accept: application/json
+pathVariables:
+  - key: user
+    value: "4155"
+    description: The user ID
+body:
+  type: json
+  content: |-
+    {
+      "nip": "string",
+      "name": "string",
+      "jabatan": "string",
+      "unit_kerja": null,
+      "role": "user",
+      "password": "stringstring",
+      "is_active": true
+    }
+settings: {}
+examples: ./.resources/users.update.resources/examples
+order: 2000
