@@ -1,22 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  FilePlus, 
-  Search, 
-  RefreshCw, 
-  Download, 
-  FileText, 
-  CheckCircle, 
-  XCircle, 
-  CheckSquare, 
-  Eye, 
-  Clock, 
+import {
+  FilePlus,
+  Search,
+  RefreshCw,
+  Download,
+  FileText,
+  CheckCircle,
+  XCircle,
+  CheckSquare,
+  Eye,
+  Clock,
   AlertCircle,
   FileDown,
   X,
-  Loader2
+  Loader2,
+  Edit3,
+  RotateCcw
 } from 'lucide-react';
 import { api, fallbackDocuments } from '../services/api';
+import DocumentImportActions from '../components/DocumentImportActions';
 
 export default function BaPemusnahanListPage({ user }) {
   const navigate = useNavigate();
@@ -114,7 +117,7 @@ export default function BaPemusnahanListPage({ user }) {
             current_approver_name: approverName,
             status_label: doc.status === 'approved' ? 'Disetujui Penuh (Sah)' :
               doc.status === 'rejected' ? 'Ditolak / Revisi' :
-              doc.status === 'draft' ? 'Draf Berita Acara' : stepLabel,
+                doc.status === 'draft' ? 'Draf Berita Acara' : stepLabel,
           };
         });
       }
@@ -175,7 +178,7 @@ export default function BaPemusnahanListPage({ user }) {
         type: 'dsp02',
         data: {
           nomor_referensi: doc.ref_number || doc.number,
-          business_area: doc.requester_unit || 'Kantor Pusat Bandung',
+          business_area: doc.requester_unit || 'B060',
           tanggal_pelaksanaan: doc.data?.tanggal_pelaksanaan || doc.tanggal_pelaksanaan || new Date().toISOString().split('T')[0],
           waktu_pelaksanaan: doc.data?.waktu_pelaksanaan || '10:00',
           lokasi: doc.data?.lokasi || doc.requester_unit || 'Workshop TI Balai Yasa Manggarai',
@@ -232,9 +235,9 @@ export default function BaPemusnahanListPage({ user }) {
         <div className="fixed top-5 right-5 z-50 p-4 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2.5 shadow-xl animate-in fade-in">
           <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{actionNotice}</span>
-          <button 
-            type="button" 
-            onClick={() => setActionNotice(null)} 
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
             className="ml-2 text-emerald-600 hover:text-emerald-900"
           >
             ✕
@@ -255,8 +258,17 @@ export default function BaPemusnahanListPage({ user }) {
             Kelola permohonan disposisi, verifikasi bertingkat, dan pengesahan Berita Acara pemusnahan aset TI PT Kereta Api Indonesia (Persero).
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button 
+        <div className="flex flex-wrap items-center gap-2.5">
+          <DocumentImportActions
+            type="dsp02"
+            mode="list"
+            onDraftCreated={(doc) => {
+              fetchDocs();
+              const newId = doc?.id || doc?.document?.id;
+              if (newId) navigate(`/berita-acara-pemusnahan/${newId}`);
+            }}
+          />
+          <button
             type="button"
             onClick={fetchDocs}
             disabled={isLoading}
@@ -265,15 +277,7 @@ export default function BaPemusnahanListPage({ user }) {
             <RefreshCw className={`w-4 h-4 text-slate-500 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Segarkan</span>
           </button>
-          <button 
-            type="button"
-            onClick={() => alert('Fitur Ekspor XLS/PDF sedang disiapkan')}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-emerald-200 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-50 transition-colors shadow-2xs"
-          >
-            <Download className="w-4 h-4 text-emerald-600" />
-            <span>Ekspor Data</span>
-          </button>
-          <button 
+          <button
             type="button"
             onClick={() => navigate('/berita-acara-pemusnahan/create')}
             className="flex items-center gap-2 px-4 py-2 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-lg text-sm font-bold transition-colors shadow-sm shadow-[#f05a22]/20"
@@ -287,11 +291,10 @@ export default function BaPemusnahanListPage({ user }) {
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {/* Total */}
-        <div 
+        <div
           onClick={() => setStatusFilter('all')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all' ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30' : 'border-slate-200 hover:border-slate-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'all' ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30' : 'border-slate-200 hover:border-slate-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Dokumen</p>
@@ -304,11 +307,10 @@ export default function BaPemusnahanListPage({ user }) {
         </div>
 
         {/* Pending */}
-        <div 
+        <div
           onClick={() => setStatusFilter('in_review')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'in_review' ? 'border-orange-500 ring-1 ring-orange-500/30' : 'border-orange-200 hover:border-orange-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'in_review' ? 'border-orange-500 ring-1 ring-orange-500/30' : 'border-orange-200 hover:border-orange-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">Menunggu Persetujuan</p>
@@ -323,11 +325,10 @@ export default function BaPemusnahanListPage({ user }) {
         </div>
 
         {/* Approved */}
-        <div 
+        <div
           onClick={() => setStatusFilter('approved')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'approved' ? 'border-emerald-500 ring-1 ring-emerald-500/30' : 'border-emerald-200 hover:border-emerald-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'approved' ? 'border-emerald-500 ring-1 ring-emerald-500/30' : 'border-emerald-200 hover:border-emerald-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">Disetujui / Selesai</p>
@@ -340,11 +341,10 @@ export default function BaPemusnahanListPage({ user }) {
         </div>
 
         {/* Rejected / Draf */}
-        <div 
+        <div
           onClick={() => setStatusFilter('rejected')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'rejected' ? 'border-rose-500 ring-1 ring-rose-500/30' : 'border-rose-200 hover:border-rose-300'
-          }`}
+          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${statusFilter === 'rejected' ? 'border-rose-500 ring-1 ring-rose-500/30' : 'border-rose-200 hover:border-rose-300'
+            }`}
         >
           <div className="flex justify-between items-start">
             <p className="text-xs font-bold text-rose-700 uppercase tracking-wider">Ditolak / Revisi</p>
@@ -383,16 +383,16 @@ export default function BaPemusnahanListPage({ user }) {
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-4 items-center shadow-xs">
         <div className="relative flex-1 min-w-[260px]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input 
-            type="text" 
+          <input
+            type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari No. Dokumen, Kode Aset, atau Nama Pemohon..." 
+            placeholder="Cari No. Dokumen, Kode Aset, atau Nama Pemohon..."
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#f05a22]"
           />
         </div>
         <div className="flex flex-wrap gap-3">
-          <select 
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
@@ -403,7 +403,7 @@ export default function BaPemusnahanListPage({ user }) {
             <option value="rejected">Ditolak / Revisi</option>
           </select>
 
-          <select 
+          <select
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
@@ -416,7 +416,7 @@ export default function BaPemusnahanListPage({ user }) {
           </select>
         </div>
         {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
-          <button 
+          <button
             type="button"
             onClick={() => {
               setSearchQuery('');
@@ -508,16 +508,15 @@ export default function BaPemusnahanListPage({ user }) {
                     </td>
                     <td className="px-5 py-3.5">
                       <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full border inline-flex items-center gap-1.5
-                        ${isPending ? 'bg-orange-50 text-orange-700 border-orange-200' : 
-                          isApproved ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 
-                          isRejected ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                          'bg-slate-50 text-slate-700 border-slate-200'}`}
+                        ${isPending ? 'bg-orange-50 text-orange-700 border-orange-200' :
+                          isApproved ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                            isRejected ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                              'bg-slate-50 text-slate-700 border-slate-200'}`}
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          isPending ? 'bg-orange-500 animate-pulse' : 
-                          isApproved ? 'bg-emerald-500' : 
-                          isRejected ? 'bg-rose-500' : 'bg-slate-400'
-                        }`}></span>
+                        <span className={`w-1.5 h-1.5 rounded-full ${isPending ? 'bg-orange-500 animate-pulse' :
+                          isApproved ? 'bg-emerald-500' :
+                            isRejected ? 'bg-rose-500' : 'bg-slate-400'
+                          }`}></span>
                         <span>{doc.status_label}</span>
                       </span>
                     </td>
@@ -533,17 +532,53 @@ export default function BaPemusnahanListPage({ user }) {
                           <span>PDF</span>
                         </button>
                         {(() => {
-                          const canAct = isPending && (isAdminOrSuper || (user?.id && doc.penyetuju_id && Number(user.id) === Number(doc.penyetuju_id)));
+                          const isDraft = doc.status === 'draft' || doc.status === 'draf';
+                          if (isDraft) {
+                            return (
+                              <button
+                                type="button"
+                                id={`btn-edit-draft-${doc.id || idx}`}
+                                onClick={() => navigate(`/berita-acara-pemusnahan/${doc.id}/edit`)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#f05a22] hover:bg-[#d94a18] text-white transition-all shadow-xs"
+                                title="Edit dan Lanjutkan Pengisian Draf"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit Draf</span>
+                              </button>
+                            );
+                          }
+                          const canRevise = Boolean(
+                            doc.can_revise !== undefined
+                              ? doc.can_revise
+                              : isRejected && user && (String(doc.user_id || doc.requester?.id || '') === String(user.id) || isAdminOrSuper)
+                          );
+                          if (canRevise) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/berita-acara-pemusnahan/${doc.id}/revisi`)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-xs"
+                                title="Revisi Dokumen yang Ditolak"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Revisi Dokumen</span>
+                              </button>
+                            );
+                          }
+                          const canAct = Boolean(
+                            doc.can_verify !== undefined
+                              ? doc.can_verify
+                              : isPending && (isAdminOrSuper || (user?.id && doc.penyetuju_id && Number(user.id) === Number(doc.penyetuju_id)))
+                          );
                           return (
                             <button
                               type="button"
                               id={`btn-review-${doc.id || idx}`}
                               onClick={() => handleOpenReview(doc)}
-                              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs ${
-                                canAct
-                                  ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                              }`}
+                              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-xs ${canAct
+                                ? 'bg-[#f05a22] hover:bg-[#d94a18] text-white shadow-[#f05a22]/20'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                                }`}
                               title={canAct ? 'Buka Telaah Dokumen & Otorisasi Persetujuan' : 'Buka Rincian Dokumen'}
                             >
                               {canAct ? (

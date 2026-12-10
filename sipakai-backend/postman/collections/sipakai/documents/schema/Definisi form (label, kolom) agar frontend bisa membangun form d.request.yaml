@@ -1,9 +1,0 @@
-$kind: http-request
-name: Definisi form (label, kolom) agar frontend bisa membangun form dinamis
-url: "{{baseUrl}}/documents/schema"
-method: GET
-headers:
-  Accept: application/json
-settings: {}
-examples: ./.resources/Definisi form (label, kolom) agar frontend bisa membangun form d.resources/examples
-order: 1000

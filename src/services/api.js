@@ -104,6 +104,12 @@ async function request(endpoint, options = {}) {
   })
 
   if (!response.ok) {
+    if (response.status === 401 && !endpoint.startsWith('/auth/login')) {
+      setToken(null)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sipakai:unauthorized'))
+      }
+    }
     const errorData = await response.json().catch(() => ({}))
     const error = new Error(errorData.message || `HTTP ${response.status}: Permintaan gagal`)
     error.status = response.status
@@ -114,17 +120,151 @@ async function request(endpoint, options = {}) {
   return response.json()
 }
 
+async function downloadFileFromEndpoint(endpoint, defaultFilename) {
+  const token = getToken()
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: 'GET',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  })
+  if (!response.ok) {
+    if (response.status === 401) {
+      setToken(null)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sipakai:unauthorized'))
+      }
+    }
+    const err = await response.json().catch(() => ({}))
+    throw new Error(err.message || `Gagal mengunduh template (HTTP ${response.status})`)
+  }
+  const disposition = response.headers.get('Content-Disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match?.[1] || defaultFilename
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
 export const api = {
   // Auth
-  async login(nip, password, role = null) {
+  async login(identifier, password, role = null) {
+    const cleanId = String(identifier || '').trim()
     const data = await request('/auth/login', {
       method: 'POST',
-      body: { nip, password, role },
+      body: {
+        login: cleanId,
+        nip: cleanId,
+        username: cleanId,
+        password,
+        ...(role ? { role } : {}),
+      },
     })
+
     if (data.token) {
       setToken(data.token)
     }
+
     return data
+  },
+
+  // Register akun pemohon
+  async register({ nip, email, name, jabatan, unit_kerja, password, password_confirmation }) {
+    return request('/auth/register', {
+      method: 'POST',
+      body: {
+        nip,
+        email,
+        name,
+        jabatan,
+        unit_kerja,
+        password,
+        password_confirmation,
+      },
+    })
+  },
+
+  // Forgot Password ({ email } atau { nip })
+  async requestPasswordReset(identifier) {
+    let body = {}
+    if (identifier && typeof identifier === 'object') {
+      body = identifier
+    } else {
+      const val = String(identifier || '').trim()
+      body = val.includes('@') ? { email: val } : { nip: val }
+    }
+    return request('/forgot-password', {
+      method: 'POST',
+      body,
+    })
+  },
+
+  // Reset Password ({ token, email/nip, password, password_confirmation })
+  async resetPassword(payload) {
+    const body = {
+      token: payload.token,
+      password: payload.password,
+      password_confirmation: payload.password_confirmation,
+    }
+    const idVal = String(payload.email || payload.nip || '').trim()
+    if (payload.email && String(payload.email).includes('@')) {
+      body.email = String(payload.email).trim()
+    } else if (payload.nip) {
+      body.nip = String(payload.nip).trim()
+    } else if (idVal.includes('@')) {
+      body.email = idVal
+    } else if (idVal) {
+      body.nip = idVal
+    }
+    return request('/reset-password', {
+      method: 'POST',
+      body,
+    })
+  },
+
+  // Buku Tamu - pengunjung tidak perlu login
+  async createVisitor(payload) {
+    return request('/visitors', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+    async searchVisitors(query) {
+    const params = new URLSearchParams({ q: query })
+    return request(`/visitors/search?${params.toString()}`)
+  },
+
+    async getPublicDailyVisitors() {
+    return request('/visitors/daily')
+  },
+
+    async getVisitors(params = {}) {
+    const query = new URLSearchParams(params).toString()
+    return request(`/visitors${query ? `?${query}` : ''}`)
+  },
+
+
+    async checkoutVisitor(visitorId, checkoutToken) {
+    return request(`/visitors/${visitorId}/checkout`, {
+      method: 'PATCH',
+      body: {
+        checkout_token: checkoutToken,
+      },
+    })
+  },
+
+  async confirmVisitorCheckout(visitorId, timeOut = null) {
+    return request(`/visitors/${visitorId}/confirm-checkout`, {
+      method: 'PATCH',
+      body: timeOut ? { time_out: timeOut } : {},
+    })
   },
 
   async getMe() {
@@ -199,6 +339,89 @@ export const api = {
     })
   },
 
+  // Generator Nomor Referensi / Dokumen Otomatis dari Backend
+  async getReferenceNumber(type = 'dsp01', date = null) {
+    const params = new URLSearchParams({ type })
+    if (date) params.append('date', date)
+    return request(`/documents/reference-number?${params.toString()}`)
+  },
+
+  async getNextNumber(type = 'dsp01', date = null) {
+    return this.getReferenceNumber(type, date)
+  },
+
+  // 1. Penarikan Dokumen DSP-01 (approved) ke DSP-02 & DSP-03
+  async getApprovedDsp01(params = {}) {
+    const cleanParams = {}
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') cleanParams[k] = v
+    })
+    const query = new URLSearchParams(cleanParams).toString()
+    return request(`/documents/approved-dsp01${query ? `?${query}` : ''}`)
+  },
+
+  async pullDocumentFromDsp01(id, targetType = 'dsp02') {
+    const query = new URLSearchParams({ target_type: targetType }).toString()
+    return request(`/documents/${id}/pull?${query}`)
+  },
+
+  // 2. Fitur Import (CSV, XLSX, JSON) Modul Dokumen & Master/Operasional
+  async downloadDocumentImportTemplate(type) {
+    return downloadFileFromEndpoint(
+      `/documents/import-template?type=${encodeURIComponent(type)}`,
+      `template-import-${type}.csv`
+    )
+  },
+
+  async importDocument({ type, file, previewOnly = false, save = false, parentId = null }) {
+    const formData = new FormData()
+    formData.append('type', type)
+    formData.append('file', file)
+    if (previewOnly) {
+      formData.append('preview_only', '1')
+      formData.append('save', '0')
+    } else if (save) {
+      formData.append('save', '1')
+      formData.append('preview_only', '0')
+    }
+    if (parentId) {
+      formData.append('parent_id', String(parentId))
+      formData.append('dsp01_id', String(parentId))
+    }
+    return request('/documents/import', {
+      method: 'POST',
+      body: formData,
+    })
+  },
+
+  async downloadMasterImportTemplate(moduleName) {
+    return downloadFileFromEndpoint(
+      `/${moduleName}/import-template`,
+      `template-import-${moduleName}.csv`
+    )
+  },
+
+  async importMasterData(moduleName, file) {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request(`/${moduleName}/import`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+
+  // 3. Alur Revisi Dokumen (rejected)
+  async getDocumentRevision(id) {
+    return request(`/documents/${id}/revision`)
+  },
+
+  async reviseDocument(id, payload) {
+    return request(`/documents/${id}/revise`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
   async previewPdf(payload) {
     const token = getToken();
     const res = await fetch(`${API_BASE_URL}/documents/preview-pdf`, {
@@ -232,6 +455,30 @@ export const api = {
       throw new Error(err.message || 'Gagal memuat PDF dokumen resmi dari server.');
     }
     return await res.blob();
+  },
+
+  async downloadDocumentPdf(id, filename, template = null) {
+    const token = getToken();
+    const templateParam = template ? `?template=${encodeURIComponent(template)}` : '';
+    const response = await fetch(`${API_BASE_URL}/documents/${id}/pdf${templateParam}`, {
+      headers: {
+        Accept: 'application/pdf',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.message || `Gagal mengunduh PDF: HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || `dokumen-${id}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   },
 
   getDocumentPdfUrl(id, inline = true, template = null) {
@@ -294,6 +541,27 @@ export const api = {
     return `${API_BASE_URL}/profile/signature?token=${encodeURIComponent(token)}${cb}`
   },
 
+  async getSignatureBlob() {
+    const token = getToken()
+
+    const response = await fetch(`${API_BASE_URL}/profile/signature`, {
+      method: 'GET',
+      headers: {
+        Accept: 'image/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    })
+
+    if (response.status === 404) return null
+
+    if (!response.ok) {
+      throw new Error('Gagal mengambil tanda tangan tersimpan.')
+    }
+
+    return URL.createObjectURL(await response.blob())
+  },
+
+
   async verifyPin(pin) {
     return request('/profile/verify-pin', {
       method: 'POST',
@@ -307,10 +575,103 @@ export const api = {
     })
   },
 
+
+  // TTD Petugas Default Bersama (Admin / Superadmin)
+
+  async getDefaultOfficerSignature() {
+    return request('/visitor-settings/default-officer-signature')
+  },
+
+  async getDefaultOfficerSignatureBlob() {
+    const token = getToken()
+
+    const response = await fetch(
+      `${API_BASE_URL}/visitor-settings/default-officer-signature/image`,
+      {
+        headers: {
+          Accept: 'image/*',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      }
+    )
+
+    if (response.status === 404) return null
+
+    if (!response.ok) {
+      throw new Error('Gagal mengambil TTD petugas default.')
+    }
+
+    return URL.createObjectURL(await response.blob())
+  },
+  
+  async saveDefaultOfficerSignature(payload) {
+    const token = getToken()
+    const isFormData = payload instanceof FormData
+
+    const headers = {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    }
+
+    // JSON wajib menggunakan Content-Type application/json
+    if (!isFormData) {
+      headers['Content-Type'] = 'application/json'
+    }
+
+    const body = isFormData
+      ? payload
+      : JSON.stringify(payload)
+
+    // Upload menggunakan POST + method spoofing.
+    if (isFormData) {
+      payload.append('_method', 'PUT')
+    }
+
+    const response = await fetch(
+      `${API_BASE_URL}/visitor-settings/default-officer-signature`,
+      {
+        method: isFormData ? 'POST' : 'PUT',
+        headers,
+        body: isFormData ? payload : body,
+      }
+    )
+
+    const json = await response.json().catch(() => ({}))
+
+    if (!response.ok) {
+      const validationError = Object.values(
+        json.errors || {}
+      )[0]?.[0]
+
+      throw new Error(
+        validationError ||
+        json.message ||
+        'Gagal menyimpan TTD petugas default.'
+      )
+    }
+
+    return json
+  },
+
+  async deleteDefaultOfficerSignature() {
+    return request('/visitor-settings/default-officer-signature', {
+      method: 'DELETE',
+    })
+  },
+
+
   // Master Data Aset TI
   async getAssets(params = {}) {
-    const query = new URLSearchParams(params).toString()
-    return request(`/assets${query ? `?${query}` : ''}`)
+    let queryParams = {};
+    if (typeof params === 'string') {
+      queryParams = params ? { q: params, per_page: 500 } : { per_page: 500 };
+    } else if (params && typeof params === 'object') {
+      queryParams = { per_page: 500, ...params };
+    } else {
+      queryParams = { per_page: 500 };
+    }
+    const query = new URLSearchParams(queryParams).toString();
+    return request(`/assets${query ? `?${query}` : ''}`);
   },
 
   async getAsset(id) {
@@ -338,7 +699,80 @@ export const api = {
     })
   },
 
-  // Notifikasi
+  // Super Admin: manajemen user & activity log
+  async getVisitors(params = {}) {
+    const query = new URLSearchParams(params).toString()
+    return request(`/visitors${query ? `?${query}` : ''}`)
+  },
+
+  async getVisitorStats(params = {}) {
+    const query = new URLSearchParams(params).toString()
+    return request(`/visitors/stats${query ? `?${query}` : ''}`)
+  },
+
+    async createVisitorReportReference(params = {}) {
+    return request('/visitors/report-reference', {
+      method: 'POST',
+      body: params,
+    })
+  },
+
+  async exportVisitors(params = {}) {
+    const token = getToken()
+    const query = new URLSearchParams(params).toString()
+    const response = await fetch(`${API_BASE_URL}/visitors/export${query ? `?${query}` : ''}`, {
+      headers: { Accept: 'text/csv', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    })
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}))
+      throw new Error(err.message || `Gagal mengekspor laporan: HTTP ${response.status}`)
+    }
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `laporan-buku-tamu-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  },
+
+  getVisitorSignatureUrl(id, which) {
+    return `${API_BASE_URL}/visitors/${id}/signature/${which}?token=${encodeURIComponent(getToken())}`
+  },
+
+  async getUserStats() {
+    return request('/users/stats')
+  },
+
+  async getUsers(params = {}) {
+    const query = new URLSearchParams(params).toString()
+    return request(`/users${query ? `?${query}` : ''}`)
+  },
+
+  async createUser(payload) {
+    return request('/users', { method: 'POST', body: payload })
+  },
+
+  async updateUser(id, payload) {
+    return request(`/users/${id}`, { method: 'PUT', body: payload })
+  },
+
+  async deactivateUser(id) {
+    return request(`/users/${id}`, { method: 'DELETE' })
+  },
+
+  async getActivityLogs(params = {}) {
+    const query = new URLSearchParams(params).toString()
+    return request(`/activity-logs${query ? `?${query}` : ''}`)
+  },
+
+  async getActivityLogActions() {
+    return request('/activity-logs/actions')
+  },
+
+  // Notifications
   async getNotifications(params = {}) {
     const query = new URLSearchParams(params).toString()
     return request(`/notifications${query ? `?${query}` : ''}`)
@@ -350,10 +784,18 @@ export const api = {
     })
   },
 
+  async markNotificationRead(id) {
+    return this.markNotificationAsRead(id)
+  },
+
   async markAllNotificationsAsRead() {
     return request('/notifications/read-all', {
       method: 'POST',
     })
+  },
+
+  async markAllNotificationsRead() {
+    return this.markAllNotificationsAsRead()
   },
 
   async deleteNotification(id) {
@@ -362,3 +804,5 @@ export const api = {
     })
   },
 }
+
+export default api;

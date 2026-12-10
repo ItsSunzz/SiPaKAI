@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate } from 'react-router-dom'
 import MainLayout from './layouts/MainLayout'
 import DashboardPage from './pages/DashboardPage'
+import RegisterPage from './pages/RegisterPage'
+import GuestBookPage from './pages/GuestBookPage'
 import PemusnahanListPage from './pages/PemusnahanListPage'
 import PemusnahanFormPage from './pages/PemusnahanFormPage'
 import PenghapusanListPage from './pages/PenghapusanListPage'
@@ -18,9 +20,18 @@ import BastAplikasiPreviewPage from './pages/BastAplikasiPreviewPage'
 import BaPemusnahanListPage from './pages/BaPemusnahanListPage'
 import BaPemusnahanFormPage from './pages/BaPemusnahanFormPage'
 import BaPemusnahanPreviewPage from './pages/BaPemusnahanPreviewPage'
+import PenggunaPage from './pages/PenggunaPage'
+import LogAktivitasPage from './pages/LogAktivitasPage'
+import LaporanBukuTamuPage from './pages/LaporanBukuTamuPage'
+import SatpamDashboardPage from './pages/SatpamDashboardPage'
+import CheckoutTamuPage from './pages/CheckoutTamuPage'
+import RiwayatKunjunganPage from './pages/RiwayatKunjunganPage'
+import SatpamPengaturanPage from './pages/SatpamPengaturanPage'
 import ReviewModal from './components/ReviewModal'
 import DocumentCreateModal from './components/DocumentCreateModal'
 import DocumentDetailModal from './components/DocumentDetailModal'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import Login from './components/Login'
 import { api, fallbackDocuments, getToken, setToken } from './services/api'
 
@@ -31,7 +42,25 @@ const formatJabatan = (jabatan) => {
   return String(jabatan)
 }
 
+function SatpamOnly({ user }) {
+  if (user?.role !== 'satpam') {
+    return <Navigate to="/" replace />
+  }
+
+  return <Outlet />
+}
+
 export default function App() {
+  return (
+    <BrowserRouter>
+      <AppContent />
+    </BrowserRouter>
+  )
+}
+
+function AppContent() {
+  const navigate = useNavigate()
+
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isAuthChecking, setIsAuthChecking] = useState(true)
   const [userProfile, setUserProfile] = useState(null)
@@ -126,7 +155,16 @@ export default function App() {
       setIsAuthChecking(false);
     };
     initAuth();
-  }, []);
+
+    const handleUnauthorized = () => {
+      setToken(null);
+      setIsAuthenticated(false);
+      setUserProfile(null);
+      navigate('/', { replace: true });
+    };
+    window.addEventListener('sipakai:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('sipakai:unauthorized', handleUnauthorized);
+  }, [navigate]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -147,7 +185,13 @@ export default function App() {
       signature_path: user.signature_path,
       avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(uName)}&background=0b2046&color=fff`,
     });
-    setIsAuthenticated(true);
+    setIsAuthenticated(true)
+
+    if (user.role === 'satpam') {
+      navigate('/satpam/dashboard', { replace: true })
+    } else {
+      navigate('/dashboard', { replace: true })
+    }
   };
 
   const handleLogout = async () => {
@@ -166,6 +210,7 @@ export default function App() {
     setCreateModuleType(null)
     showToast(msg)
     loadDocuments()
+    window.dispatchEvent(new Event('sipakai:notification_refresh'))
   }
 
   const handleReviewDocument = (doc) => {
@@ -220,6 +265,7 @@ export default function App() {
       setSelectedReviewDoc(null)
       showToast(res.message || 'Tindakan pengesahan berhasil diproses dan dicatat.')
       loadDocuments()
+      window.dispatchEvent(new Event('sipakai:notification_refresh'))
     } catch (err) {
       showToast(err.message || 'Terjadi kesalahan saat memproses')
     } finally {
@@ -237,11 +283,58 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <Login onLoginSuccess={handleLoginSuccess} onGuestBook={() => alert('Buku Tamu belum diimplementasi')} />
+    return (
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Login
+              onLoginSuccess={handleLoginSuccess}
+              onGuestBook={() => navigate('/buku-tamu')}
+              onRegister={() => navigate('/register')}
+            />
+          }
+        />
+
+        <Route
+          path="/register"
+          element={
+            <RegisterPage onBackToLogin={() => navigate('/')} />
+          }
+        />
+
+        <Route
+          path="/forgot-password"
+          element={
+            <ForgotPasswordPage
+              onBackToLogin={() => navigate('/')}
+            />
+          }
+        />
+
+        <Route
+          path="/reset-password"
+          element={
+            <ResetPasswordPage
+              onBackToLogin={() => navigate('/')}
+            />
+          }
+        />
+
+        <Route
+          path="/buku-tamu/*"
+          element={
+            <GuestBookPage onBackToLogin={() => navigate('/')} />
+          }
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    )
   }
 
   return (
-    <BrowserRouter>
+    <>
       {/* Toast Notification Alert */}
       {notification && (
         <div className="fixed top-4 right-4 z-50 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs font-semibold flex items-center justify-between shadow-lg animate-in fade-in">
@@ -258,8 +351,43 @@ export default function App() {
 
       <Routes>
         <Route path="/" element={<MainLayout user={userProfile} onLogout={handleLogout} />}>
-          <Route index element={
-            <DashboardPage 
+
+        {/* ROUTE KHUSUS SATPAM */}
+        <Route path="satpam" element={<SatpamOnly user={userProfile} />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+
+          <Route
+            path="dashboard"
+            element={<SatpamDashboardPage user={userProfile} />}
+          />
+
+          <Route
+            path="buku-tamu"
+            element={<GuestBookPage onBackToLogin={() => navigate('/')} />}
+          />
+
+          <Route
+            path="checkout-tamu"
+            element={<CheckoutTamuPage />}
+          />
+
+          <Route
+            path="riwayat-kunjungan"
+            element={<RiwayatKunjunganPage />}
+          />
+
+          <Route
+            path="pengaturan"
+            element={<SatpamPengaturanPage user={userProfile} />}
+          />
+        </Route>
+
+          <Route
+            path="buku-tamu"
+            element={<GuestBookPage onBackToLogin={() => navigate('/')} />}
+          />
+          <Route path="dashboard" element={
+            <DashboardPage
               user={userProfile}
               documents={documents}
               isLoading={isLoading}
@@ -277,19 +405,24 @@ export default function App() {
             />
           } />
           <Route path="pemusnahan/:id/review" element={<PemusnahanReviewPage user={userProfile} />} />
+          <Route path="pemusnahan/review/:id" element={<PemusnahanReviewPage user={userProfile} />} />
           <Route path="pemusnahan/:id" element={<PemusnahanReviewPage user={userProfile} />} />
           <Route path="pemusnahan/:id/edit" element={<PemusnahanFormPage user={userProfile} />} />
+          <Route path="pemusnahan/:id/revisi" element={<PemusnahanFormPage user={userProfile} />} />
           <Route path="pemusnahan/create" element={<PemusnahanFormPage user={userProfile} />} />
           <Route path="pemusnahan/permohonan/create" element={<PemusnahanFormPage user={userProfile} />} />
           <Route path="pemusnahan/permohonan/:id/edit" element={<PemusnahanFormPage user={userProfile} />} />
+          <Route path="pemusnahan/permohonan/:id/revisi" element={<PemusnahanFormPage user={userProfile} />} />
           <Route path="dsp01" element={<PemusnahanListPage user={userProfile} onReviewDocument={handleReviewDocument} onViewDocument={handleViewDocument} />} />
           <Route path="dsp01/create" element={<PemusnahanFormPage user={userProfile} />} />
           <Route path="dsp01/:id/edit" element={<PemusnahanFormPage user={userProfile} />} />
+          <Route path="dsp01/:id/revisi" element={<PemusnahanFormPage user={userProfile} />} />
           <Route path="dsp01/:id" element={<PemusnahanReviewPage user={userProfile} />} />
           {/* Berita Acara Pemusnahan (DSP-02) */}
           <Route path="berita-acara-pemusnahan" element={<BaPemusnahanListPage user={userProfile} />} />
           <Route path="berita-acara-pemusnahan/create" element={<BaPemusnahanFormPage user={userProfile} />} />
           <Route path="berita-acara-pemusnahan/:id/edit" element={<BaPemusnahanFormPage user={userProfile} />} />
+          <Route path="berita-acara-pemusnahan/:id/revisi" element={<BaPemusnahanFormPage user={userProfile} />} />
           <Route path="berita-acara-pemusnahan/:id" element={<BaPemusnahanPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="berita-acara-pemusnahan/:id/review" element={<BaPemusnahanPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           {/* Aliases for Berita Acara Pemusnahan */}
@@ -298,26 +431,33 @@ export default function App() {
           <Route path="pemusnahan/berita-acara/:id" element={<BaPemusnahanPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="dsp02" element={<BaPemusnahanListPage user={userProfile} />} />
           <Route path="dsp02/create" element={<BaPemusnahanFormPage user={userProfile} />} />
+          <Route path="dsp02/:id/edit" element={<BaPemusnahanFormPage user={userProfile} />} />
+          <Route path="dsp02/:id/revisi" element={<BaPemusnahanFormPage user={userProfile} />} />
           {/* Penghapusan Aset TI (DSP-03) */}
           <Route path="penghapusan" element={<PenghapusanListPage user={userProfile} />} />
           <Route path="penghapusan/create" element={<PenghapusanFormPage user={userProfile} />} />
           <Route path="penghapusan/:id/edit" element={<PenghapusanFormPage user={userProfile} />} />
+          <Route path="penghapusan/:id/revisi" element={<PenghapusanFormPage user={userProfile} />} />
           <Route path="penghapusan/:id" element={<PenghapusanPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="penghapusan/:id/review" element={<PenghapusanPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           {/* Aliases for Penghapusan Aset TI */}
           <Route path="dsp03" element={<PenghapusanListPage user={userProfile} />} />
           <Route path="dsp03/create" element={<PenghapusanFormPage user={userProfile} />} />
+          <Route path="dsp03/:id/edit" element={<PenghapusanFormPage user={userProfile} />} />
+          <Route path="dsp03/:id/revisi" element={<PenghapusanFormPage user={userProfile} />} />
           <Route path="dsp03/:id" element={<PenghapusanPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           
           {/* BAST Barang (HO-01) */}
           <Route path="bast-barang" element={<BastBarangListPage user={userProfile} />} />
           <Route path="bast-barang/create" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast-barang/:id/edit" element={<BastBarangFormPage user={userProfile} />} />
+          <Route path="bast-barang/:id/revisi" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast-barang/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast-barang/:id/review" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast/barang" element={<BastBarangListPage user={userProfile} />} />
           <Route path="bast/barang/create" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast/barang/:id/edit" element={<BastBarangFormPage user={userProfile} />} />
+          <Route path="bast/barang/:id/revisi" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast/barang/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
 
           {/* Alias pengetikan dengan spasi untuk BAST Barang */}
@@ -332,11 +472,13 @@ export default function App() {
           <Route path="bast-aplikasi" element={<BastAplikasiListPage user={userProfile} />} />
           <Route path="bast-aplikasi/create" element={<BastAplikasiFormPage user={userProfile} />} />
           <Route path="bast-aplikasi/:id/edit" element={<BastAplikasiFormPage user={userProfile} />} />
+          <Route path="bast-aplikasi/:id/revisi" element={<BastAplikasiFormPage user={userProfile} />} />
           <Route path="bast-aplikasi/:id" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast-aplikasi/:id/review" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast/aplikasi" element={<BastAplikasiListPage user={userProfile} />} />
           <Route path="bast/aplikasi/create" element={<BastAplikasiFormPage user={userProfile} />} />
           <Route path="bast/aplikasi/:id/edit" element={<BastAplikasiFormPage user={userProfile} />} />
+          <Route path="bast/aplikasi/:id/revisi" element={<BastAplikasiFormPage user={userProfile} />} />
           <Route path="bast/aplikasi/:id" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast/aplikasi/:id/review" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
 
@@ -351,6 +493,9 @@ export default function App() {
           <Route path="bast%20aplikasi/:id/review" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
 
           <Route path="bast/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="pengguna" element={<PenggunaPage user={userProfile} />} />
+          <Route path="log-aktivitas" element={<LogAktivitasPage user={userProfile} />} />
+          <Route path="laporan-buku-tamu" element={<LaporanBukuTamuPage user={userProfile} />} />
           <Route path="pengaturan" element={<PengaturanPage user={userProfile} onProfileUpdated={loadDocuments} />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -384,6 +529,6 @@ export default function App() {
           user={userProfile}
         />
       )}
-    </BrowserRouter>
+    </>
   )
 }

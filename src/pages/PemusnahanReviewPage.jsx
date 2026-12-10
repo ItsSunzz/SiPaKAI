@@ -27,9 +27,20 @@ import {
   Image as ImageIcon,
   PenTool,
   Edit3,
-  X
+  RotateCcw,
+  X,
+  Eye,
+  Maximize2,
+  ExternalLink
 } from 'lucide-react';
 import { api, fallbackDocuments } from '../services/api';
+
+const formatJabatanText = (jabatan) => {
+  if (!jabatan) return '';
+  if (typeof jabatan === 'string') return jabatan;
+  if (typeof jabatan === 'object') return jabatan.nama || jabatan.name || jabatan.kode || '';
+  return String(jabatan);
+};
 
 export default function PemusnahanReviewPage({ user }) {
   const { id } = useParams();
@@ -55,7 +66,13 @@ export default function PemusnahanReviewPage({ user }) {
   // Status tanda tangan di profil user
   const [hasUserSignature, setHasUserSignature] = useState(user?.has_signature || false);
 
-  // Load document and approvers
+  // Tab tampilan: 'details' (rincian aset & formulir) vs 'preview' (pratinjau dokumen resmi PDF)
+  const [activeViewTab, setActiveViewTab] = useState('details');
+  const [previewKey, setPreviewKey] = useState(Date.now());
+  const [isPdfLoading, setIsPdfLoading] = useState(true);
+  const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+
+  // Load document and all approvers (all=1)
   const loadDocumentData = async () => {
     setIsLoading(true);
     setErrorMessage(null);
@@ -110,9 +127,9 @@ export default function PemusnahanReviewPage({ user }) {
 
       setDoc(docData);
 
-      // 2. Fetch approvers for forwarding
+      // 2. Fetch all approvers (with all=1 so current user and all selected officials are included)
       try {
-        const aRes = await api.getApprovers();
+        const aRes = await api.getApprovers('all=1').catch(() => api.getApprovers());
         const aList = Array.isArray(aRes) ? aRes : (aRes?.data || []);
         setApprovers(aList);
         if (aList.length > 0) {
@@ -176,98 +193,271 @@ export default function PemusnahanReviewPage({ user }) {
   const isDraft = rawStatus === 'draft' || rawStatus === 'draf';
   const isPending = !isDraft && (rawStatus === 'in_review' || rawStatus === 'pending');
   const isApproved = !isDraft && rawStatus === 'approved';
-  const isRejected = !isDraft && rawStatus === 'rejected';
+  const isRejected = !isDraft && (rawStatus === 'rejected' || rawStatus === 'ditolak');
 
-  // Role check
-  const isAdminOrSuper = !user || user.role === 'admin' || user.role === 'super_admin';
-  const isCurrentApprover = user?.id && doc.penyetuju_id && Number(user.id) === Number(doc.penyetuju_id);
-  const canTakeAction = isPending && (isAdminOrSuper || isCurrentApprover);
+  // Read requester's saved approvers from localStorage if available
+  let localSavedApprovers = null;
+  try {
+    const storedMap = JSON.parse(localStorage.getItem('sipakai_dsp01_approvers') || '{}');
+    localSavedApprovers =
+      storedMap[String(doc.id)] ||
+      (doc.number ? storedMap[String(doc.number)] : null) ||
+      (doc.nomor ? storedMap[String(doc.nomor)] : null) ||
+      (doc.data?.revisi_dari_id ? storedMap[String(doc.data.revisi_dari_id)] : null);
+  } catch (e) {}
 
-  // Sequential Step Calculation
-  const approvalHistory = doc.approvals || doc.persetujuan || [];
-  const chain = doc.data?.approval_chain || [
-    doc.data?.verifikator_1_id,
-    doc.data?.verifikator_2_id,
-    doc.data?.verifikator_3_id,
-  ].filter(Boolean);
+  // Sequential Step & Requester Choice Calculation
+  // Hanya gunakan riwayat persetujuan pada siklus pengajuan aktif (setelah penolakan terakhir),
+  // lalu nomori ulang tahapnya 1..n agar pengajuan ulang selalu dimulai lagi dari Verifikator 1.
+  const isRejectedRow = (a) => String(a?.aksi || a?.action || '').toLowerCase() === 'rejected';
+  const sortedHistory = [...(doc.approvals || doc.persetujuan || [])].sort((a, b) => Number(a.step) - Number(b.step));
+  const rejectionIdxs = sortedHistory.reduce((acc, a, i) => (isRejectedRow(a) ? [...acc, i] : acc), []);
+  let cycleRows = sortedHistory;
+  if (rejectionIdxs.length > 0) {
+    const lastRej = rejectionIdxs[rejectionIdxs.length - 1];
+    if (isRejected) {
+      const prevRej = rejectionIdxs.length > 1 ? rejectionIdxs[rejectionIdxs.length - 2] : -1;
+      cycleRows = sortedHistory.slice(prevRej + 1, lastRej + 1);
+    } else {
+      cycleRows = sortedHistory.slice(lastRej + 1);
+    }
+  }
+  const approvalHistory = cycleRows.map((a, i) => ({ ...a, global_step: a.step, step: i + 1 }));
+  const dData = doc.data || {};
+
+  const chainFromData = Array.isArray(dData.approval_chain) && dData.approval_chain.length > 0
+    ? dData.approval_chain
+    : (Array.isArray(localSavedApprovers?.approval_chain) && localSavedApprovers.approval_chain.length > 0)
+    ? localSavedApprovers.approval_chain
+    : [
+        dData.verifikator_1_id || dData.verifikator_1?.id || localSavedApprovers?.verifikator_1_id || localSavedApprovers?.v1?.id,
+        dData.verifikator_2_id || dData.verifikator_2?.id || localSavedApprovers?.verifikator_2_id || localSavedApprovers?.v2?.id,
+        dData.verifikator_3_id || dData.verifikator_3?.id || localSavedApprovers?.verifikator_3_id || localSavedApprovers?.v3?.id,
+      ].filter(Boolean);
+
+  const chain = chainFromData;
+  const currentApproverObj = doc.current_approver || doc.currentApprover || doc.penyetuju || doc.approver;
+
+  // Helper untuk meresolusi pejabat yang dipilih pemohon pada setiap tahapan (1, 2, 3)
+  const resolveVerifierForStep = (stepNum, defaultName, defaultRole) => {
+    const historyItem = approvalHistory.find(a => Number(a.step) === stepNum);
+    const dataObj = dData[`verifikator_${stepNum}`] || localSavedApprovers?.[`v${stepNum}`];
+    const explicitId =
+      dData[`verifikator_${stepNum}_id`] ||
+      dataObj?.id ||
+      localSavedApprovers?.[`verifikator_${stepNum}_id`] ||
+      chain[stepNum - 1] ||
+      historyItem?.approver_id ||
+      historyItem?.user_id ||
+      historyItem?.approver?.id ||
+      (stepNum === 1 && !chain.length ? doc.penyetuju_id : null);
+
+    const foundInApprovers = explicitId && Array.isArray(approvers)
+      ? approvers.find(u => Number(u.id) === Number(explicitId))
+      : null;
+
+    const historyActor = historyItem?.approver;
+    const isCurrentTarget = explicitId && doc.penyetuju_id && Number(explicitId) === Number(doc.penyetuju_id);
+
+    // Prioritaskan data pilihan pemohon & master approvers / history
+    const name =
+      (historyItem && historyItem.aksi !== 'pending' && historyItem.action !== 'PENDING' && (historyActor?.nama || historyActor?.name)) ||
+      dData[`verifikator_${stepNum}_nama`] ||
+      dataObj?.name ||
+      dataObj?.nama ||
+      foundInApprovers?.nama ||
+      foundInApprovers?.name ||
+      historyActor?.nama ||
+      historyActor?.name ||
+      (isCurrentTarget ? (currentApproverObj?.nama || currentApproverObj?.name) : null) ||
+      defaultName;
+
+    const jabatan =
+      (historyItem && historyItem.aksi !== 'pending' && historyItem.action !== 'PENDING' && formatJabatanText(historyActor?.jabatan)) ||
+      dData[`verifikator_${stepNum}_jabatan`] ||
+      formatJabatanText(dataObj?.jabatan) ||
+      formatJabatanText(foundInApprovers?.jabatan) ||
+      formatJabatanText(historyActor?.jabatan) ||
+      (isCurrentTarget ? formatJabatanText(currentApproverObj?.jabatan) : '') ||
+      defaultRole;
+
+    const nip =
+      dData[`verifikator_${stepNum}_nip`] ||
+      dataObj?.nip ||
+      foundInApprovers?.nip ||
+      historyActor?.nip ||
+      (isCurrentTarget ? currentApproverObj?.nip : '') ||
+      '';
+
+    const unit =
+      dData[`verifikator_${stepNum}_unit`] ||
+      dataObj?.unit_kerja ||
+      foundInApprovers?.unit_kerja ||
+      historyActor?.unit_kerja ||
+      '';
+
+    return {
+      targetUserId: explicitId ? Number(explicitId) : null,
+      name,
+      jabatan,
+      nip,
+      unit,
+      displayFull: jabatan ? `${name} (${jabatan})` : name,
+    };
+  };
+
+  const step1Resolved = resolveVerifierForStep(1, 'Ahmad Fauzi Setiawan', 'Asisten Manager TI');
+  const step2Resolved = resolveVerifierForStep(2, 'Bambang Suryo Pratama', 'Manager TI');
+  const step3Resolved = resolveVerifierForStep(3, 'Raden Dwi Cahyono', 'Vice President');
+
+  const allSequentialSteps = [
+    {
+      step: 1,
+      title: 'Tahap 1: Atasan Pengguna Aset',
+      role: step1Resolved.jabatan || 'Atasan Pengguna Aset',
+      desc: 'Pemeriksaan fisik aset & kewajaran permohonan di unit pemohon.',
+      targetUserId: step1Resolved.targetUserId,
+      verifierName: step1Resolved.name,
+      verifierJabatan: step1Resolved.jabatan,
+      verifierNip: step1Resolved.nip,
+      verifierUnit: step1Resolved.unit,
+      displayFull: step1Resolved.displayFull,
+    },
+    {
+      step: 2,
+      title: 'Tahap 2: Pengelola Aset',
+      role: step2Resolved.jabatan || 'Pengelola Aset TI',
+      desc: 'Validasi teknis, sanitasi media storage, dan kelayakan pemusnahan.',
+      targetUserId: step2Resolved.targetUserId,
+      verifierName: step2Resolved.name,
+      verifierJabatan: step2Resolved.jabatan,
+      verifierNip: step2Resolved.nip,
+      verifierUnit: step2Resolved.unit,
+      displayFull: step2Resolved.displayFull,
+    },
+    {
+      step: 3,
+      title: 'Tahap 3: VP IT Operation / Pimpinan Unit SI Daerah',
+      role: step3Resolved.jabatan || 'VP IT Operation / Pimpinan Unit SI Daerah',
+      desc: 'Menyetujui / Tidak Menyetujui *, pengesahan otorisasi final pemusnahan aset.',
+      targetUserId: step3Resolved.targetUserId,
+      verifierName: step3Resolved.name,
+      verifierJabatan: step3Resolved.jabatan,
+      verifierNip: step3Resolved.nip,
+      verifierUnit: step3Resolved.unit,
+      displayFull: step3Resolved.displayFull,
+    },
+  ];
+
+  // Jika pemohon secara spesifik memilih jumlah tahap tertentu di chain (misal 1, 2, atau 3 tahap), sesuaikan daftar tahapannya
+  const sequentialSteps = chain.length > 0
+    ? allSequentialSteps.filter(s => s.step <= chain.length || Boolean(s.targetUserId))
+    : allSequentialSteps;
+
+  const rejectedRecord = approvalHistory.find(a => (a.aksi === 'rejected' || a.action === 'REJECTED'));
+  const rejectionReasonText = rejectedRecord?.catatan || rejectedRecord?.note || doc.data?.catatan_penolakan || '';
+  const rejectedStepIdx = rejectedRecord?.step ? Number(rejectedRecord.step) - 1 : 0;
+  const rejectedByActor =
+    rejectedRecord?.approver?.nama ||
+    rejectedRecord?.approver?.name ||
+    sequentialSteps[rejectedStepIdx]?.verifierName ||
+    'Pejabat Verifikator';
 
   let currentActiveStep = 1;
   if (isApproved) {
-    currentActiveStep = 4; // Seluruh 3 tahapan selesai disetujui
+    currentActiveStep = sequentialSteps.length + 1; // Seluruh tahapan selesai disetujui
   } else if (isPending) {
-    // Ambil step dari record pending aktif di database
+    // 1. Cek posisi penyetuju_id saat ini pada urutan pilihan pemohon
+    const matchedStepByPenyetuju = doc.penyetuju_id
+      ? sequentialSteps.find(s => s.targetUserId && Number(s.targetUserId) === Number(doc.penyetuju_id))
+      : null;
     const pendingRecord = approvalHistory.find(a => (a.aksi === 'pending' || a.action === 'PENDING'));
-    if (pendingRecord && pendingRecord.step) {
+
+    if (matchedStepByPenyetuju) {
+      currentActiveStep = matchedStepByPenyetuju.step;
+    } else if (pendingRecord && pendingRecord.step) {
       currentActiveStep = Number(pendingRecord.step);
-    } else if (Array.isArray(chain) && chain.length > 0 && doc.penyetuju_id) {
-      const idx = chain.findIndex(cid => Number(cid) === Number(doc.penyetuju_id));
-      if (idx !== -1) currentActiveStep = idx + 1;
+    } else {
+      // Hitung dari jumlah step yang sudah APPROVED
+      const approvedStepsCount = approvalHistory.filter(a => (a.aksi === 'approved' || a.action === 'APPROVED')).length;
+      currentActiveStep = Math.min(approvedStepsCount + 1, sequentialSteps.length);
     }
   } else if (isRejected) {
-    const rejectedRecord = approvalHistory.find(a => (a.aksi === 'rejected' || a.action === 'REJECTED'));
     if (rejectedRecord && rejectedRecord.step) {
       currentActiveStep = Number(rejectedRecord.step);
     }
   }
 
-  const sequentialSteps = [
-    {
-      step: 1,
-      title: 'Tahap 1: Verifikasi Atasan Langsung',
-      role: 'Atasan Langsung Unit Pemohon',
-      desc: 'Pemeriksaan fisik aset & kewajaran permohonan di unit asal.',
-      targetUserId: doc.data?.verifikator_1_id || (Array.isArray(chain) ? chain[0] : 3),
-      defaultName: 'Ahmad Fauzi Setiawan',
-      defaultRole: 'Asisten Manager TI',
-    },
-    {
-      step: 2,
-      title: 'Tahap 2: Validasi Teknis Pengelola TI',
-      role: 'Pengelola Aset TI',
-      desc: 'Sanitasi media storage, kelayakan degaussing & tag SAP.',
-      targetUserId: doc.data?.verifikator_2_id || (Array.isArray(chain) ? chain[1] : 1),
-      defaultName: 'Bambang Suryo Pratama',
-      defaultRole: 'Manager TI',
-    },
-    {
-      step: 3,
-      title: 'Tahap 3: Penyetuju Akhir (Head of Unit)',
-      role: 'Penyetuju Akhir / Head of Unit',
-      desc: 'Pengesahan Berita Acara & penandatanganan digital terpusat.',
-      targetUserId: doc.data?.verifikator_3_id || (Array.isArray(chain) ? chain[2] : 5),
-      defaultName: 'Raden Dwi Cahyono',
-      defaultRole: 'Vice President',
-    },
-  ];
+  const activeStepObj = sequentialSteps.find(s => s.step === currentActiveStep) || sequentialSteps[0];
+  const currentApproverName =
+    activeStepObj?.displayFull ||
+    currentApproverObj?.nama ||
+    currentApproverObj?.name ||
+    'Pejabat Verifikator';
 
-  // Helper resolusi nama pejabat yang presisi per tahapan
-  const getApproverDisplayForStep = (s) => {
-    // 1. Jika sudah disetujui atau ditolak, tampilkan penandatangan
-    const historyItem = approvalHistory.find(a => Number(a.step) === s.step);
-    if (historyItem && historyItem.aksi !== 'pending' && historyItem.action !== 'PENDING') {
-      const actorName = historyItem.approver?.nama || historyItem.approver?.name;
-      const actorJabatan = historyItem.approver?.jabatan?.nama || historyItem.approver?.jabatan?.name || historyItem.approver?.jabatan || '';
-      if (actorName) {
-        return actorJabatan ? `${actorName} (${actorJabatan})` : actorName;
-      }
-    }
+  // Role check & status verifikasi berdasarkan siklus terbaru (verification_steps / hasUserApproved dari API)
+  const document = doc;
+  const currentUser = user;
+  const isAdminOrSuper = !user || user.role === 'admin' || user.role === 'super_admin';
 
-    // 2. Ambil dari master approvers list berdasarkan targetUserId yang dipilih pemohon
-    if (s.targetUserId && Array.isArray(approvers) && approvers.length > 0) {
-      const foundUser = approvers.find(u => Number(u.id) === Number(s.targetUserId));
-      if (foundUser) {
-        const uName = foundUser.nama || foundUser.name;
-        const uJab = foundUser.jabatan?.nama || foundUser.jabatan?.name || foundUser.jabatan || '';
-        return uJab ? `${uName} (${uJab})` : uName;
-      }
-    }
+  // Deklarasikan di dalam komponen halaman Review sebelum JSX return:
+  const hasUserApproved = Boolean(
+    document?.hasUserApproved ??
+    document?.has_user_approved ??
+    document?.verification_steps?.some(
+      (step) =>
+        Number(step.approver_id) === Number(currentUser?.id) &&
+        step.status === 'approved'
+    ) ??
+    approvalHistory.some(
+      (a) =>
+        Number(a.approver_id || a.user_id || a.approver?.id) === Number(currentUser?.id) &&
+        (a.aksi === 'approved' || a.action === 'APPROVED')
+    )
+  );
 
-    // 3. Fallback nama pejabat resmi
-    return `${s.defaultName} (${s.defaultRole})`;
-  };
+  const userApprovalRecord =
+    document?.verification_steps?.find(
+      (step) =>
+        Number(step.approver_id) === Number(currentUser?.id) &&
+        step.status === 'approved'
+    ) ||
+    approvalHistory.find(
+      (a) =>
+        Number(a.approver_id || a.user_id || a.approver?.id) === Number(currentUser?.id) &&
+        (a.aksi === 'approved' || a.action === 'APPROVED')
+    );
 
-  const currentApproverObj = doc.current_approver || doc.currentApprover || doc.penyetuju;
-  const currentApproverName = currentApproverObj?.nama || currentApproverObj?.name || 'Pejabat Verifikator';
+  const userRejectRecord =
+    document?.verification_steps?.find(
+      (step) =>
+        Number(step.approver_id) === Number(currentUser?.id) &&
+        step.status === 'rejected'
+    ) ||
+    approvalHistory.find(
+      (a) =>
+        Number(a.approver_id || a.user_id || a.approver?.id) === Number(currentUser?.id) &&
+        (a.aksi === 'rejected' || a.action === 'REJECTED')
+    );
+
+  const hasUserRejected = Boolean(userRejectRecord);
+
+  // Untuk menentukan apakah tombol Setujui / Tolak muncul:
+  const canVerify = Boolean(
+    document?.can_verify ??
+    (document?.status === 'in_review' &&
+      Number(document?.current_approver_id || document?.penyetuju_id || activeStepObj?.targetUserId) === Number(currentUser?.id) &&
+      !hasUserApproved)
+  );
+
+  // Untuk menentukan apakah tombol Revisi muncul bagi pemohon:
+  const canRevise = Boolean(
+    document?.can_revise ??
+    (document?.status === 'rejected' &&
+      (Number(document?.requester_id || document?.pemohon_id || document?.created_by) === Number(currentUser?.id) || isAdminOrSuper))
+  );
+
+  const canTakeAction = canVerify;
 
   // Buka modal otorisasi e-Sign dengan input PIN
   const handleOpenApproveModal = () => {
@@ -285,18 +475,50 @@ export default function PemusnahanReviewPage({ user }) {
       return;
     }
 
+    // Hitung next_approver_id otomatis dari approval_chain
+    // Cari step pending saat ini, lalu cari verifikator berikutnya
+    let nextApproverId = null;
+    const approvalHistory = doc.approvals || doc.persetujuan || [];
+    const rawChain = (doc.data?.approval_chain && doc.data.approval_chain.length > 0)
+      ? doc.data.approval_chain
+      : [
+          doc.data?.verifikator_1_id,
+          doc.data?.verifikator_2_id,
+          doc.data?.verifikator_3_id,
+        ];
+    const chain = rawChain.filter(Boolean).length > 0
+      ? rawChain.filter(Boolean)
+      : [3, 1, 5]; // Fallback default hirarki KAI: Asmen (3) -> Manager (1) -> VP (5)
+
+    if (Array.isArray(chain) && chain.length > 1) {
+      // Temukan posisi approver aktif di chain
+      const currentApproverId = doc.penyetuju_id || doc.current_approver_id || (approvalHistory.find(a => a.aksi === 'pending' || a.action === 'PENDING')?.penyetuju_id) || (user?.id);
+      const currentIdx = chain.findIndex(id => Number(id) === Number(currentApproverId));
+      if (currentIdx !== -1 && currentIdx < chain.length - 1) {
+        // Masih ada verifikator berikutnya
+        nextApproverId = chain[currentIdx + 1];
+      }
+      // Jika currentIdx === chain.length - 1, berarti ini approver terakhir → null → APPROVED
+    }
+
     setIsSubmitting(true);
     try {
       const res = await api.actionDocument(doc.id, {
         action: 'approve',
         notes: notes.trim(),
         pin: pinInput.trim(),
-        next_approver_id: null,
+        next_approver_id: nextApproverId || null,
       });
 
       setIsPinModalOpen(false);
-      setSuccessMessage(res?.message || 'Dokumen berhasil disetujui dan dialirkan ke tahapan selanjutnya!');
+      setSuccessMessage(
+        nextApproverId
+          ? res?.message || 'Dokumen berhasil disetujui dan diteruskan ke verifikator tahap berikutnya sesuai pilihan pemohon!'
+          : res?.message || 'Dokumen berhasil disetujui penuh dan dinyatakan sah!'
+      );
       
+      window.dispatchEvent(new Event('sipakai:notification_refresh'));
+
       // Reload document data
       setTimeout(() => {
         loadDocumentData();
@@ -329,6 +551,7 @@ export default function PemusnahanReviewPage({ user }) {
       });
 
       setSuccessMessage(res?.message || 'Dokumen berhasil ditolak dengan catatan resmi.');
+      window.dispatchEvent(new Event('sipakai:notification_refresh'));
       setTimeout(() => {
         loadDocumentData();
       }, 1000);
@@ -339,11 +562,14 @@ export default function PemusnahanReviewPage({ user }) {
     }
   };
 
-
-
-  const handleDownloadPdf = () => {
-    const pdfUrl = api.getDocumentPdfUrl(doc.id);
-    window.open(pdfUrl, '_blank');
+  const handleDownloadPdf = async () => {
+    try {
+      const filename = `${doc.number || doc.nomor || `dokumen-${doc.id}`}.pdf`.replace(/\//g, '-');
+      await api.downloadDocumentPdf(doc.id, filename);
+    } catch (err) {
+      const pdfUrl = api.getDocumentPdfUrl(doc.id);
+      window.open(pdfUrl, '_blank');
+    }
   };
 
   return (
@@ -376,7 +602,6 @@ export default function PemusnahanReviewPage({ user }) {
             <ArrowLeft className="w-4 h-4" />
             <span>Kembali ke Daftar</span>
           </button>
-
           {isDraft && (
             <button
               type="button"
@@ -386,6 +611,18 @@ export default function PemusnahanReviewPage({ user }) {
             >
               <Edit3 className="w-4 h-4" />
               <span>Edit Draf</span>
+            </button>
+          )}
+
+          {canRevise && (
+            <button
+              type="button"
+              id="btn-top-revisi-pmh"
+              onClick={() => navigate(`/pemusnahan/${doc.id}/revisi`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Formulir Revisi</span>
             </button>
           )}
 
@@ -432,11 +669,16 @@ export default function PemusnahanReviewPage({ user }) {
               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                 DSP-01: Permohonan
               </span>
+              {(doc.data?.is_revised || doc.data?.catatan_revisi) && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                  Revisi #{doc.data?.revisi_ke || 1}
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
               <span>Diajukan pada: <strong>{new Date(doc.submitted_at || doc.created_at || Date.now()).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}</strong></span>
               <span>•</span>
-              <span>Oleh: <strong>{doc.requester_name || doc.requester?.name || 'Petugas TI'}</strong></span>
+              <span>Oleh: <strong>{doc.requester_name || doc.requester?.name || doc.data?.nama_pemohon || 'Petugas TI'}</strong></span>
             </div>
           </div>
         </div>
@@ -445,7 +687,13 @@ export default function PemusnahanReviewPage({ user }) {
           <div className="text-right hidden sm:block">
             <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Status Dokumen Saat Ini</span>
             <span className="text-xs font-bold text-slate-800">
-              {isDraft ? 'Dokumen Berstatus Draf (Belum Diajukan)' : isApproved ? 'Telah Disetujui Penuh & Sah' : isRejected ? 'Ditolak / Perlu Revisi' : `Sedang di ${sequentialSteps[currentActiveStep - 1]?.title}`}
+              {isDraft
+                ? 'Dokumen Berstatus Draf (Belum Diajukan)'
+                : isApproved
+                ? 'Telah Disetujui Penuh & Sah'
+                : isRejected
+                ? 'Ditolak / Perlu Revisi'
+                : `Tahap ${currentActiveStep}: ${activeStepObj?.verifierName || 'Pejabat Verifikator'}`}
             </span>
           </div>
 
@@ -460,17 +708,226 @@ export default function PemusnahanReviewPage({ user }) {
               isPending ? 'bg-orange-500 animate-pulse' :
               isApproved ? 'bg-emerald-500' : 'bg-rose-500'
             }`}></span>
-            <span>{isDraft ? 'Draf Pengajuan' : (doc.status_label || (isPending ? `Tahap ${currentActiveStep}: Menunggu Disposisi` : isApproved ? 'Selesai Disetujui' : 'Ditolak'))}</span>
+            <span>
+              {isDraft
+                ? 'Draf Pengajuan'
+                : isPending
+                ? `Tahap ${currentActiveStep}: ${activeStepObj?.verifierName || 'Menunggu Disposisi'}`
+                : isApproved
+                ? 'Selesai Disetujui'
+                : 'Ditolak / Perlu Revisi'}
+            </span>
           </span>
         </div>
       </div>
 
+      {/* 3b. Banner Penolakan & Akses Cepat ke Formulir Revisi (jika dokumen berstatus rejected) */}
+      {isRejected && (
+        <div className="bg-rose-50 border-2 border-rose-200 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs animate-in fade-in">
+          <div className="flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 mt-0.5">
+              <XCircle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-rose-950">
+                  Permohonan Ditolak pada {activeStepObj?.title || `Tahap ${currentActiveStep}`}
+                </h3>
+                <span className="px-2 py-0.5 bg-rose-200/80 text-rose-900 rounded text-[10px] font-bold">
+                  Oleh: {rejectedByActor}
+                </span>
+              </div>
+              <p className="text-xs text-rose-900 font-medium bg-white/80 px-3 py-2 rounded-lg border border-rose-200 mt-1">
+                <strong>Catatan Evaluasi / Alasan Penolakan:</strong> &ldquo;{rejectionReasonText || 'Rincian aset atau dokumen pendukung perlu diperbaiki sesuai standar tata kelola TI.'}&rdquo;
+              </p>
+              <p className="text-[11px] text-rose-700 pt-0.5">
+                Silakan buka <strong>Formulir Revisi Permohonan</strong> untuk memperbaiki data pengajuan dan mengirimkannya kembali ke alur persetujuan.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            id="btn-banner-revisi-pmh"
+            onClick={() => navigate(`/pemusnahan/${doc.id}/revisi`)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>Buka Formulir Revisi Permohonan</span>
+          </button>
+        </div>
+      )}
+
       {/* 4. Main Split Layout: 8 Kolom (Dokumen & Aset) + 4 Kolom (Alur & Tindakan) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* === KOLOM KIRI (7/12 atau 8/12): DOKUMEN & RINCIAN ASET === */}
+        {/* === KOLOM KIRI (8/12): DOKUMEN & RINCIAN ASET ATAU PREVIEW PDF === */}
         <div className="lg:col-span-8 space-y-6">
-          {/* Bagian 1: Identitas Pemohon & Klasifikasi */}
-          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          {/* Riwayat Catatan Revisi Pemohon (jika dokumen merupakan hasil revisi) */}
+          {(doc.data?.catatan_revisi || (Array.isArray(doc.data?.kategori_revisi) && doc.data.kategori_revisi.length > 0)) && (
+            <section className="bg-blue-50/70 border border-blue-200 rounded-2xl p-5 space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0b2046] uppercase tracking-wider">
+                  <RotateCcw className="w-4 h-4 text-blue-600" />
+                  <span>Keterangan Tindak Lanjut Revisi Pemohon {doc.data?.revisi_ke ? `(Revisi #${doc.data.revisi_ke})` : ''}</span>
+                </div>
+                {doc.data?.revised_at && (
+                  <span className="text-[11px] text-blue-700 font-medium">
+                    Diperbarui: {new Date(doc.data.revised_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </span>
+                )}
+              </div>
+
+              {Array.isArray(doc.data?.kategori_revisi) && doc.data.kategori_revisi.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {doc.data.kategori_revisi.map((kat, i) => (
+                    <span key={i} className="px-2.5 py-0.5 bg-white text-blue-800 border border-blue-200 rounded-md text-[10px] font-bold">
+                      ✓ {kat}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {doc.data?.catatan_revisi && (
+                <div className="text-xs text-slate-800 bg-white p-3 rounded-xl border border-blue-200 leading-relaxed">
+                  <strong>Catatan Perbaikan:</strong> {doc.data.catatan_revisi}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Tab Navigasi Mode Tampilan: Formulir vs Pratinjau PDF */}
+          <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveViewTab('details')}
+              className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                activeViewTab === 'details'
+                  ? 'bg-[#0b2046] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-4 h-4 text-[#f05a22]" />
+              <span>Rincian Formulir & Aset</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveViewTab('preview');
+                setIsPdfLoading(true);
+                setPreviewKey(Date.now());
+              }}
+              className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 relative ${
+                activeViewTab === 'preview'
+                  ? 'bg-[#0b2046] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Eye className="w-4 h-4 text-[#f05a22]" />
+              <span>Pratinjau Dokumen Resmi (PDF)</span>
+              <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-extrabold uppercase ${
+                activeViewTab === 'preview' ? 'bg-[#f05a22] text-white' : 'bg-orange-100 text-[#f05a22]'
+              }`}>
+                Preview
+              </span>
+            </button>
+          </div>
+
+          {activeViewTab === 'preview' ? (
+            /* === TAMPILAN PRATINJAU DOKUMEN RESMI PDF === */
+            <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+              {/* PDF Toolbar */}
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#f05a22]" />
+                  <span className="text-xs font-bold text-slate-800">
+                    Pratinjau Format Surat Dinas [DSP-01]
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
+                    {doc.number || doc.nomor || `DOK-${doc.id}`}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPdfLoading(true);
+                      setPreviewKey(Date.now());
+                    }}
+                    title="Segarkan Tampilan PDF"
+                    className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isPdfLoading ? 'animate-spin text-[#f05a22]' : ''}`} />
+                    <span className="hidden sm:inline text-[11px]">Segarkan</span>
+                  </button>
+
+                  <a
+                    href={api.getDocumentPdfUrl(doc.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Buka PDF di Tab Baru"
+                    className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline text-[11px]">Buka Tab Baru</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsFullscreenPreview(true)}
+                    title="Buka Mode Layar Penuh"
+                    className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline text-[11px]">Layar Penuh</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    className="px-3 py-1.5 bg-[#0b2046] hover:bg-[#163772] text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors shadow-2xs"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>Unduh PDF</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* PDF Frame Container */}
+              <div className="relative bg-slate-100 min-h-[760px] flex flex-col items-center justify-center">
+                {isPdfLoading && (
+                  <div className="absolute inset-0 z-10 bg-slate-50/90 backdrop-blur-2xs flex flex-col items-center justify-center gap-2 text-slate-500">
+                    <RefreshCw className="w-8 h-8 animate-spin text-[#f05a22]" />
+                    <span className="text-xs font-bold text-slate-800">Menyiapkan pratinjau dokumen resmi...</span>
+                    <span className="text-[11px] text-slate-400">Merender format KOP surat & e-Sign pejabat</span>
+                  </div>
+                )}
+
+                <iframe
+                  key={previewKey}
+                  src={api.getDocumentPdfUrl(doc.id)}
+                  onLoad={() => setIsPdfLoading(false)}
+                  className="w-full h-[760px] border-0"
+                  title={`Pratinjau Dokumen ${doc.number}`}
+                />
+              </div>
+
+              {/* PDF Footer Info */}
+              <div className="px-5 py-3 bg-slate-50/90 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Pratinjau memuat seluruh tanda tangan elektronik (e-Sign) pejabat yang telah memverifikasi secara langsung.</span>
+                </div>
+                <div className="font-mono text-[10px] text-slate-400 self-end sm:self-auto">
+                  Status: <strong>{doc.status?.toUpperCase()}</strong>
+                </div>
+              </div>
+            </section>
+          ) : (
+            /* === TAMPILAN RINCIAN FORMULIR & DAFTAR ASET === */
+            <>
+              {/* Bagian 1: Identitas Pemohon & Klasifikasi */}
+              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
             <div className="border-l-4 border-[#0b2046] px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
                 <Building className="w-4 h-4 text-[#f05a22]" />
@@ -486,39 +943,41 @@ export default function PemusnahanReviewPage({ user }) {
                 <div>
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Pemohon (Requester)</label>
                   <div className="font-extrabold text-slate-900 text-sm mt-0.5">
-                    {doc.requester_name || doc.requester?.name || 'Petugas Pengusul'}
+                    {doc.requester_name || doc.requester?.name || doc.data?.nama_pemohon || 'Petugas Pengusul'}
                   </div>
                   <div className="text-xs text-slate-500 font-mono mt-0.5">
-                    NIP: {doc.requester_nip || doc.requester?.nip || '100001'}
+                    NIP: {doc.requester_nip || doc.requester?.nip || doc.data?.nip_pemohon || '-'}
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Unit Kerja & Wilayah</label>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Tanggal Pengajuan</label>
                   <div className="font-semibold text-slate-800 text-xs mt-0.5">
-                    {doc.requester_unit || (typeof doc.requester?.jabatan === 'object' ? doc.requester?.jabatan?.nama : doc.requester?.jabatan) || 'Unit Kantor Pusat'}
+                    {doc.data?.tanggal_permohonan
+                      ? new Date(doc.data.tanggal_permohonan).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
+                      : new Date(doc.submitted_at || doc.created_at || Date.now()).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Lokasi: {doc.data?.unit_kerja || doc.requester?.unit_kerja || 'DAOP 1 Jakarta'}
+                    Waktu: {new Date(doc.submitted_at || doc.created_at || Date.now()).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
                   </div>
                 </div>
               </div>
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Estimasi Nilai Buku Tercatat</label>
-                  <div className="font-extrabold text-[#0b2046] text-base mt-0.5">
-                    {doc.book_value || (doc.data?.nilai_buku ? `Rp ${Number(doc.data.nilai_buku).toLocaleString('id-ID')}` : 'Rp 148.500.000')}
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Unit Kerja & Wilayah</label>
+                  <div className="font-semibold text-slate-800 text-xs mt-0.5">
+                    {doc.data?.unit_kerja || doc.requester?.unit_kerja || 'Unit Kantor Pusat'}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    Terhitung depresiasi buku aktiva SAP
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Jabatan: {doc.requester_unit || (typeof doc.requester?.jabatan === 'object' ? doc.requester?.jabatan?.nama : doc.requester?.jabatan) || 'Staff Pengusul'}
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Nomor Referensi Nota Dinas</label>
-                  <div className="font-mono text-xs font-semibold text-slate-700 mt-0.5 bg-slate-50 p-2 rounded-lg border border-slate-200">
-                    {doc.data?.nomor_referensi || 'ND.TI/PUSAT/X/2026/0122 — Permohonan Afkir Server & Switch'}
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Nomor Dokumen</label>
+                  <div className="font-mono text-xs font-bold text-[#0b2046] mt-0.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200 inline-block">
+                    {doc.number || doc.nomor || `DOK-${doc.id}`}
                   </div>
                 </div>
               </div>
@@ -550,25 +1009,32 @@ export default function PemusnahanReviewPage({ user }) {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {doc.items && doc.items.length > 0 ? (
-                    doc.items.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3.5 px-4 text-center text-slate-400 font-bold">{idx + 1}</td>
-                        <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
-                          {item.id_aset || item.no_inventaris || `AST-KAI-${idx + 1}`}
-                        </td>
-                        <td className="py-3.5 px-4 font-extrabold text-[#0b2046]">
-                          {item.nama_aset || item.nama_barang || doc.category_label}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="px-2 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-bold rounded">
-                            {item.jenis_aset || 'Fisik'}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600">
-                          {item.alasan_pemusnahan || item.keterangan || 'Kerusakan fatal sistem & melewati batas usia pemakaian'}
-                        </td>
-                      </tr>
-                    ))
+                    doc.items.map((item, idx) => {
+                      const itemCode = item.id_aset || item.no_inventaris || item.code || item.snapshot_aset?.code || item.asset_snapshot?.code || `AST-KAI-${idx + 1}`;
+                      const itemName = item.nama_aset || item.nama_barang || item.name || item.snapshot_aset?.name || item.asset_snapshot?.name || doc.category_label || 'Aset TI';
+                      const itemType = item.jenis_aset || item.type || item.snapshot_aset?.type || item.asset_snapshot?.type || 'Fisik';
+                      const itemReason = item.alasan_pemusnahan || item.alasan || item.reason || item.keterangan || item.catatan || 'Kerusakan fatal sistem & melewati batas usia pemakaian';
+
+                      return (
+                        <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3.5 px-4 text-center text-slate-400 font-bold">{idx + 1}</td>
+                          <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
+                            {itemCode}
+                          </td>
+                          <td className="py-3.5 px-4 font-extrabold text-[#0b2046]">
+                            {itemName}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className="px-2 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-bold rounded">
+                              {itemType}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-600">
+                            {itemReason}
+                          </td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td className="py-3.5 px-4 text-center text-slate-400 font-bold">1</td>
@@ -617,31 +1083,38 @@ export default function PemusnahanReviewPage({ user }) {
               </span>
             </div>
           </section>
+            </>
+          )}
         </div>
 
-        {/* === KOLOM KANAN (4/12 atau 5/12): STICKY WORKFLOW & ACTION PANEL === */}
+        {/* === KOLOM KANAN (4/12): STICKY WORKFLOW & ACTION PANEL === */}
         <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-6">
-          {/* Card 1: Alur Persetujuan Berjenjang (Sekuensial 1 ➔ 2 ➔ 3) */}
+          {/* Card 1: Alur Persetujuan Berjenjang (Sekuensial Sesuai Pilihan Pemohon) */}
           <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            <div className="border-l-4 border-emerald-600 px-5 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-emerald-600" />
-                Alur Persetujuan Berjenjang
-              </h3>
-              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                Wajib Berurutan
+            <div className="border-l-4 border-emerald-600 px-5 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Alur Persetujuan Berjenjang</span>
+                </h3>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Pejabat verifikator sesuai pilihan pemohon
+                </p>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
+                Pilihan Pemohon
               </span>
             </div>
 
             <div className="p-5 space-y-3">
               {sequentialSteps.map((s) => {
+                const apiStep = Array.isArray(doc.verification_steps)
+                  ? doc.verification_steps.find(vs => Number(vs.step) === Number(s.step))
+                  : null;
                 const existingAppr = approvalHistory.find(a => Number(a.step) === s.step);
-                const isStepApproved = isApproved || (existingAppr && (existingAppr.action === 'APPROVED' || existingAppr.aksi === 'approved'));
-                const isStepRejected = existingAppr && (existingAppr.action === 'REJECTED' || existingAppr.aksi === 'rejected');
-                const isStepCurrentActive = isPending && s.step === currentActiveStep;
-                const isStepLocked = !isApproved && s.step > currentActiveStep;
-
-                const approverNameDisplay = getApproverDisplayForStep(s);
+                const isStepApproved = isApproved || (apiStep ? apiStep.status === 'approved' : Boolean(existingAppr && (existingAppr.action === 'APPROVED' || existingAppr.aksi === 'approved')));
+                const isStepRejected = apiStep ? apiStep.status === 'rejected' : Boolean(existingAppr && (existingAppr.action === 'REJECTED' || existingAppr.aksi === 'rejected'));
+                const isStepCurrentActive = isPending && (apiStep ? Boolean(apiStep.is_current) : s.step === currentActiveStep);
 
                 return (
                   <div 
@@ -650,7 +1123,7 @@ export default function PemusnahanReviewPage({ user }) {
                       isStepApproved ? 'bg-emerald-50/50 border-emerald-200' :
                       isStepRejected ? 'bg-rose-50/50 border-rose-200' :
                       isStepCurrentActive ? 'bg-white border-blue-400 shadow-xs ring-2 ring-blue-100' :
-                      'bg-slate-50/80 border-slate-200 opacity-70'
+                      'bg-slate-50/80 border-slate-200 opacity-75'
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
@@ -690,11 +1163,19 @@ export default function PemusnahanReviewPage({ user }) {
                           </span>
                         </div>
 
-                        <div className="text-[11px] font-semibold text-slate-800 mt-1 truncate">
-                          {approverNameDisplay}
+                        <div className="text-[11px] font-bold text-[#0b2046] mt-1 truncate">
+                          {s.displayFull}
                         </div>
 
-                        <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                        {(s.verifierNip || s.verifierUnit) && (
+                          <div className="text-[10px] text-slate-500 font-medium truncate">
+                            {s.verifierNip ? `NIP: ${s.verifierNip}` : ''}
+                            {s.verifierNip && s.verifierUnit ? ' • ' : ''}
+                            {s.verifierUnit || ''}
+                          </div>
+                        )}
+
+                        <p className="text-[10px] text-slate-500 mt-1 leading-snug">
                           {existingAppr?.catatan || existingAppr?.note
                             ? `"${existingAppr.catatan || existingAppr.note}"`
                             : s.desc}
@@ -836,6 +1317,44 @@ export default function PemusnahanReviewPage({ user }) {
                       </button>
                     </div>
                   </div>
+                ) : hasUserApproved ? (
+                  /* Verifikator telah selesai menyetujui tahapan ini */
+                  <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-4.5 space-y-3.5 shadow-xs">
+                    <div className="flex items-center gap-2 font-bold text-xs text-emerald-900">
+                      <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Anda Telah Menyetujui Dokumen Ini</span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 leading-relaxed">
+                      Verifikasi dan tanda tangan digital Anda pada <strong>Tahap {userApprovalRecord?.step || 1}</strong> telah resmi tercatat di sistem. Tidak ada tindakan lanjutan yang perlu Anda lakukan.
+                    </p>
+                    {userApprovalRecord?.acted_at && (
+                      <div className="text-[10px] text-emerald-700 bg-white/80 border border-emerald-100 rounded-xl p-2.5 flex items-center gap-2 font-mono">
+                        <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Disetujui pada: {new Date(userApprovalRecord.acted_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                      </div>
+                    )}
+                    {(userApprovalRecord?.note || userApprovalRecord?.catatan) && (
+                      <div className="text-[11px] text-slate-700 bg-white border border-emerald-100 rounded-xl p-3 shadow-2xs">
+                        <span className="font-bold block text-slate-800 mb-1 text-[10px] uppercase tracking-wider">Catatan Disposisi Anda:</span>
+                        <p className="italic text-slate-600">"{userApprovalRecord.note || userApprovalRecord.catatan}"</p>
+                      </div>
+                    )}
+                    <div className="pt-2 border-t border-emerald-200/60 text-[10px] text-emerald-800 flex items-center gap-1.5">
+                      <RefreshCw className="w-3 h-3 text-emerald-600 animate-spin shrink-0" />
+                      <span>Saat ini sedang menunggu giliran <strong>{currentApproverName}</strong> ({sequentialSteps[currentActiveStep - 1]?.title}).</span>
+                    </div>
+                  </div>
+                ) : hasUserRejected ? (
+                  /* Verifikator telah menolak dokumen ini */
+                  <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4.5 space-y-2 text-rose-900">
+                    <div className="flex items-center gap-2 font-bold text-xs">
+                      <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Anda Telah Menolak Dokumen Ini</span>
+                    </div>
+                    <p className="text-[11px] text-rose-800 leading-relaxed">
+                      Anda telah menolak permohonan ini pada Tahap {userRejectRecord?.step || 1}. Berkas pemusnahan dihentikan dan dikembalikan ke pemohon untuk revisi.
+                    </p>
+                  </div>
                 ) : (
                   <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
                     <Lock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -844,7 +1363,7 @@ export default function PemusnahanReviewPage({ user }) {
                         Otorisasi Terkunci (Menunggu Giliran)
                       </h4>
                       <p className="text-[11px] text-amber-800/90 mt-1 leading-relaxed">
-                        Dokumen ini saat ini sedang dalam proses review pada <strong>{sequentialSteps[currentActiveStep - 1]?.title} oleh {currentApproverName}</strong>. Anda baru dapat mengambil keputusan setelah tahapan tersebut selesai disetujui.
+                        Dokumen ini saat ini sedang dalam proses review pada <strong>{activeStepObj?.title || `Tahap ${currentActiveStep}`} oleh {currentApproverName}</strong>. Anda baru dapat mengambil keputusan setelah tahapan tersebut selesai disetujui.
                       </p>
                     </div>
                   </div>
@@ -856,7 +1375,7 @@ export default function PemusnahanReviewPage({ user }) {
                     <span>Dokumen Disetujui Penuh & Sah</span>
                   </div>
                   <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    Seluruh 3 jenjang verifikasi telah selesai dilaksanakan. Dokumen Permohonan Pemusnahan Aset [DSP-01] telah resmi disetujui dan ditandatangani secara digital.
+                    Seluruh jenjang verifikasi sesuai pilihan pemohon telah selesai dilaksanakan. Dokumen Permohonan Pemusnahan Aset [DSP-01] telah resmi disetujui dan ditandatangani secara digital.
                   </p>
                   <button
                     onClick={handleDownloadPdf}
@@ -867,14 +1386,30 @@ export default function PemusnahanReviewPage({ user }) {
                   </button>
                 </div>
               ) : (
-                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl space-y-2 text-rose-900">
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl space-y-3 text-rose-900">
                   <div className="flex items-center gap-2 font-bold text-xs">
                     <XCircle className="w-4 h-4 text-rose-600" />
-                    <span>Dokumen Ditolak / Berhenti</span>
+                    <span>Dokumen Ditolak / Memerlukan Revisi</span>
                   </div>
+                  {rejectionReasonText && (
+                    <div className="p-2.5 bg-white/90 border border-rose-200 rounded-lg text-[11px] text-rose-950 italic">
+                      <strong>Alasan Penolakan:</strong> &ldquo;{rejectionReasonText}&rdquo;
+                    </div>
+                  )}
                   <p className="text-[11px] text-rose-800 leading-relaxed">
-                    Pengajuan pemusnahan aset ini telah ditolak oleh pejabat otorisator. Pemohon dipersilakan melakukan revisi usulan baru.
+                    Pengajuan permohonan pemusnahan aset ini telah ditolak oleh pejabat otorisator. Silakan perbaiki data usulan melalui Formulir Revisi untuk diajukan kembali.
                   </p>
+                  {canRevise && (
+                    <button
+                      type="button"
+                      id="btn-sidebar-revisi-pmh"
+                      onClick={() => navigate(`/pemusnahan/${doc.id}/revisi`)}
+                      className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>Buka Formulir Revisi Permohonan</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -882,7 +1417,6 @@ export default function PemusnahanReviewPage({ user }) {
         </div>
       </div>
 
-      {/* === MODAL 1: VALIDASI PIN OTORISASI E-SIGN === */}
       {/* === MODAL AUTENTIKASI PIN OTORISASI E-SIGN === */}
       {isPinModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1019,6 +1553,53 @@ export default function PemusnahanReviewPage({ user }) {
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === MODAL FULLSCREEN PREVIEW DOKUMEN PDF === */}
+      {isFullscreenPreview && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex flex-col p-2 sm:p-6 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl w-full h-full flex flex-col shadow-2xl overflow-hidden border border-slate-700">
+            {/* Modal Topbar */}
+            <div className="bg-[#0b2046] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <FileText className="w-5 h-5 text-[#f05a22]" />
+                <div>
+                  <h3 className="text-sm font-bold">
+                    Pratinjau Dokumen Resmi &mdash; {doc.number || doc.nomor || `DOK-${doc.id}`}
+                  </h3>
+                  <p className="text-[11px] text-slate-300">Format cetak PDF SIPAKAI PT Kereta Api Indonesia (Persero)</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="px-3 py-1.5 bg-[#f05a22] hover:bg-[#d44813] text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>Unduh PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreenPreview(false)}
+                  className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+                  title="Tutup Layar Penuh"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Iframe */}
+            <div className="flex-1 bg-slate-100 relative">
+              <iframe
+                src={api.getDocumentPdfUrl(doc.id)}
+                className="w-full h-full border-0"
+                title={`Fullscreen Pratinjau Dokumen ${doc.number}`}
+              />
             </div>
           </div>
         </div>

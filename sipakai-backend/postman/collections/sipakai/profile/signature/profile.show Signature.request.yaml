@@ -1,8 +1,0 @@
-$kind: http-request
-url: "{{baseUrl}}/profile/signature"
-method: GET
-headers:
-  Accept: application/octet-stream
-settings: {}
-examples: ./.resources/profile.show Signature.resources/examples
-order: 2000

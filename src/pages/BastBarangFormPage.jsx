@@ -1,157 +1,161 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Laptop,
-  Monitor,
   Plus,
   Database,
   Search,
   Trash2,
-  Eye,
   FileText,
   Download,
   CheckCircle2,
   AlertTriangle,
-  RotateCcw,
-  Save,
-  Check,
-  X,
-  Lock,
-  ArrowLeft,
   Loader2,
-  Building2,
-  UserCheck,
+  Lock,
   PenTool,
-  Calendar,
   Eraser,
   KeyRound,
   Send,
   Info,
   Edit3,
-  FileEdit,
   Upload,
-  Image
+  X,
 } from 'lucide-react';
 import { api } from '../services/api';
-// Default master pegawai list (can be extended later)
-const DEFAULT_MASTER_PEGAWAI = [];
+import DocumentImportActions from '../components/DocumentImportActions';
+import MasterImportActions from '../components/MasterImportActions';
+import { normalizeMasterAsset, getStatusCiBadge } from '../components/MasterAssetPickerModal';
 
-const DEFAULT_ITEMS = [
-  {
-    id: 1,
-    nama_barang: 'Laptop Dell',
-    brand_series: 'Latitude 5440',
-    no_inventaris: 'INV-001',
-    serial_number: 'SN-001',
-    keterangan: 'Kondisi baik',
-  },
-];
+// Class util agar konsisten dengan form pemusnahan & BAST Aplikasi
+const underlineInput =
+  'flex-1 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black';
+const boxInput =
+  'w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-black text-black';
+
+const todayIso = () => new Date().toISOString().split('T')[0];
+
+const newItemRow = (n = 1) => ({
+  id: Date.now() + Math.floor(Math.random() * 1000),
+  nama_barang: '',
+  brand_series: '',
+  no_inventaris: `INV-${String(n).padStart(3, '0')}`,
+  serial_number: '',
+  keterangan: 'Kondisi baik',
+});
+
+const mapDocItem = (it, idx) => ({
+  id: it.id || idx + 1,
+  nama_barang: it.nama_barang || it.nama || it.nama_aset || '',
+  brand_series: it.brand_series || it.brand || '',
+  no_inventaris: it.no_inventaris || it.nomor_inventaris || it.id_aset || '',
+  serial_number: it.serial_number || it.serial_nomor || '',
+  keterangan: it.keterangan || '',
+});
 
 export default function BastBarangFormPage({ user }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const isEditMode = Boolean(id);
 
+  // ---------- STATE ----------
   const [isLoadingDoc, setIsLoadingDoc] = useState(isEditMode);
   const [existingDoc, setExistingDoc] = useState(null);
   const [isLockedNonDraft, setIsLockedNonDraft] = useState(false);
 
+  // Kop dokumen (tampilan saja, tidak dikirim ke backend)
+  const [kop, setKop] = useState({
+    nomor: 'FR.SM/TI/011.001/10-2020',
+    tanggal_terbit: '12 Oktober 2020',
+    status_revisi: '02-2020',
+    halaman: '1 dari 1',
+    judul: 'FORMULIR BERITA ACARA SERAH TERIMA BARANG',
+  });
 
-  // --- 4. Penandatangan Kedua (penyerah_user_id) ---
-  const [penyerahUserId, setPenyerahUserId] = useState(25);
+  const [generalData, setGeneralData] = useState({
+    tanggal_serah_terima: todayIso(),
+    tempat_serah_terima: '',
+    nama_unit: '',
+    wilayah: '',
+  });
 
-  // Note field removed as per requirement
+  const [penyerah, setPenyerah] = useState({
+    nama: user?.name || user?.nama || '',
+    nipp: user?.nip || '',
+    jabatan: user?.roleLabel || user?.jabatan || 'Staff Unit TI',
+    tempat_kedudukan: user?.location || user?.unit_kerja || 'Daop 6 Yogyakarta',
+    personal_area: user?.location || user?.unit_kerja || 'PA01',
+  });
 
-  // --- 6. PIN Tanda Tangan Pembuat (signature_pin) ---
-  const [signaturePin, setSignaturePin] = useState('123456');
+  const [penerima, setPenerima] = useState({
+    nama: '',
+    nipp: '',
+    jabatan: '',
+    tempat_kedudukan: '',
+    personal_area: '',
+  });
 
-  // --- 7. Daftar Barang (items) ---
-  const [items, setItems] = useState(DEFAULT_ITEMS);
+  const [penyerahUserId, setPenyerahUserId] = useState(25); // penandatangan kedua
+  const [items, setItems] = useState([
+    {
+      id: 1,
+      nama_barang: 'Laptop Dell',
+      brand_series: 'Latitude 5440',
+      no_inventaris: 'INV-001',
+      serial_number: 'SN-001',
+      keterangan: 'Kondisi baik',
+    },
+  ]);
+  const [note, setNote] = useState('');
 
-  // --- User list from API / Master ---
   const [apiUsers, setApiUsers] = useState([]);
 
-  // --- Modals State ---
+  // Tanda tangan pembuat
+  const [signaturePin, setSignaturePin] = useState('');
+  const [isAgreementChecked, setIsAgreementChecked] = useState(false);
+  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
+  const [signatureMode, setSignatureMode] = useState('draw'); // 'draw' | 'upload' | 'saved'
+  const [hasDrawnSignature, setHasDrawnSignature] = useState(false);
+  const [selectedSignatureFile, setSelectedSignatureFile] = useState(null);
+  const [signatureUploadPreview, setSignatureUploadPreview] = useState(null);
+  const [hasServerSignature, setHasServerSignature] = useState(false);
+  const [serverSignatureUrl, setServerSignatureUrl] = useState(null);
+  const [signatureError, setSignatureError] = useState(null);
+  const canvasRef = useRef(null);
+  const isDrawingRef = useRef(false);
+
+  // Modal SAP
   const [isSapModalOpen, setIsSapModalOpen] = useState(false);
   const [sapAssets, setSapAssets] = useState([]);
   const [isLoadingAssets, setIsLoadingAssets] = useState(false);
   const [selectedSapIds, setSelectedSapIds] = useState([]);
   const [sapSearchTerm, setSapSearchTerm] = useState('');
 
+  // Modal NIPP
   const [isSearchNippModalOpen, setIsSearchNippModalOpen] = useState(false);
   const [nippSearchQuery, setNippSearchQuery] = useState('');
 
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState(null);
-
+  // Pratinjau PDF
   const [isPreviewPdfModalOpen, setIsPreviewPdfModalOpen] = useState(false);
   const [previewPdfBlobUrl, setPreviewPdfBlobUrl] = useState(null);
   const [isLoadingPreviewPdf, setIsLoadingPreviewPdf] = useState(false);
   const [previewPdfError, setPreviewPdfError] = useState(null);
+  const blobUrlRef = useRef(null);
 
-  const handleOpenPreviewPdf = async () => {
-    setIsPreviewPdfModalOpen(true);
-    setIsLoadingPreviewPdf(true);
-    setPreviewPdfError(null);
-    if (previewPdfBlobUrl) {
-      URL.revokeObjectURL(previewPdfBlobUrl);
-      setPreviewPdfBlobUrl(null);
-    }
+  // Submit
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState(null);
+  const [submitSuccess, setSubmitSuccess] = useState(null);
+  const [submitError, setSubmitError] = useState(null);
 
-    try {
-      const payload = {
-        type: 'ho01',
-        data: {
-          ...generalData,
-          penyerah,
-          penerima,
-        },
-        items: items.map((it) => ({
-          nama_barang: it.nama_barang,
-          brand_series: it.brand_series || null,
-          no_inventaris: it.no_inventaris,
-          serial_number: it.serial_number || null,
-          keterangan: it.keterangan || null,
-        })),
-      };
+  const isRevisionMode =
+    isEditMode && ['rejected', 'ditolak'].includes(String(existingDoc?.status || '').toLowerCase());
 
-      const blob = await api.previewPdf(payload);
-      const url = URL.createObjectURL(blob);
-      setPreviewPdfBlobUrl(url);
-    } catch (err) {
-      console.error('Gagal memuat pratinjau PDF:', err);
-      setPreviewPdfError(err.message || 'Gagal menghasilkan pratinjau PDF dari server.');
-    } finally {
-      setIsLoadingPreviewPdf(false);
-    }
-  };
-
-  const handleClosePreviewPdf = () => {
-    setIsPreviewPdfModalOpen(false);
-    if (previewPdfBlobUrl) {
-      URL.revokeObjectURL(previewPdfBlobUrl);
-      setPreviewPdfBlobUrl(null);
-    }
-  };
-
-  // --- Tanda Tangan Langsung (Direct Signature Modal) ---
-  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
-  const [note, setNote] = useState('');
-  // --- 1. Field Data: Informasi Serah Terima (manual input) ---
-  const [generalData, setGeneralData] = useState({
-    tanggal_serah_terima: '',
-    tempat_serah_terima: '',
-    nama_unit: '',
-    wilayah: ''
-  });
-  // --- 2. Field Data: Penyerah (auto dari user login) ---
-  const [penyerah, setPenyerah] = useState({
-    nama: user?.name || user?.nama || '',
-    nipp: user?.nip || '',
-    jabatan: user?.roleLabel || user?.jabatan || 'Staff Unit TI',
-    tempat_kedudukan: user?.location || user?.unit_kerja || 'Daop 6 Yogyakarta',
-    personal_area: user?.location || user?.unit_kerja || 'PA01'
-  });
+  // ---------- EFFECTS ----------
+  useEffect(() => {
+    return () => {
+      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (user && !id) {
@@ -165,55 +169,8 @@ export default function BastBarangFormPage({ user }) {
       }));
     }
   }, [user, id]);
-  // --- 3. Field Data: Penerima (manual input) ---
-  const [penerima, setPenerima] = useState({
-    nama: '',
-    nipp: '',
-    jabatan: '',
-    tempat_kedudukan: '',
-    personal_area: ''
-  });
-  const [signatureMode, setSignatureMode] = useState('draw'); // 'draw' | 'upload' | 'saved'
-  const [hasDrawnSignature, setHasDrawnSignature] = useState(false);
-  const [selectedSignatureFile, setSelectedSignatureFile] = useState(null);
-  const [signatureUploadPreview, setSignatureUploadPreview] = useState(null);
-  const [hasServerSignature, setHasServerSignature] = useState(false);
-  const [serverSignatureUrl, setServerSignatureUrl] = useState(null);
-  const [isAgreementChecked, setIsAgreementChecked] = useState(true);
-  const [signatureError, setSignatureError] = useState(null);
 
-  const canvasRef = useRef(null);
-  const isDrawingRef = useRef(false);
-
-  const handleSignatureFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
-      setSignatureError('Format file harus berupa gambar PNG atau JPG/JPEG.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setSignatureError('Ukuran file tanda tangan maksimal 5 MB.');
-      return;
-    }
-    setSignatureError(null);
-    setSelectedSignatureFile(file);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setSignatureUploadPreview(ev.target.result);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // --- Submission State ---
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSavingDraft, setIsSavingDraft] = useState(false);
-  const [draftSavedAt, setDraftSavedAt] = useState(null); // timestamp of last successful draft save
-  const [submitSuccess, setSubmitSuccess] = useState(null);
-  const [submitError, setSubmitError] = useState(null);
-
-
-  // Fetch draft document when in Edit Mode
+  // Muat dokumen saat mode edit
   useEffect(() => {
     if (!id) return;
     async function loadDraftDoc() {
@@ -225,7 +182,7 @@ export default function BastBarangFormPage({ user }) {
         setExistingDoc(doc);
 
         const status = (doc?.status || '').toLowerCase();
-        if (status && status !== 'draft' && status !== 'draf') {
+        if (status && !['draft', 'draf', 'rejected', 'ditolak'].includes(status)) {
           setIsLockedNonDraft(true);
         }
 
@@ -237,15 +194,7 @@ export default function BastBarangFormPage({ user }) {
             wilayah: data.wilayah || '',
           });
         }
-        if (data.penyerah) {
-          setPenyerah({
-            nama: data.penyerah.nama || '',
-            nipp: data.penyerah.nipp || '',
-            jabatan: data.penyerah.jabatan || '',
-            tempat_kedudukan: data.penyerah.tempat_kedudukan || '',
-            personal_area: data.penyerah.personal_area || '',
-          });
-        }
+        if (data.penyerah) setPenyerah((prev) => ({ ...prev, ...data.penyerah }));
         if (data.penerima) {
           setPenerima({
             nama: data.penerima.nama || '',
@@ -259,16 +208,7 @@ export default function BastBarangFormPage({ user }) {
         if (secondPartyId) setPenyerahUserId(Number(secondPartyId));
 
         const docItems = doc.items || data.items;
-        if (Array.isArray(docItems) && docItems.length > 0) {
-          setItems(docItems.map((it, idx) => ({
-            id: it.id || idx + 1,
-            nama_barang: it.nama_barang || it.nama || '',
-            brand_series: it.brand_series || it.brand || '',
-            no_inventaris: it.no_inventaris || it.nomor_inventaris || '',
-            serial_number: it.serial_number || '',
-            keterangan: it.keterangan || '',
-          })));
-        }
+        if (Array.isArray(docItems) && docItems.length > 0) setItems(docItems.map(mapDocItem));
       } catch (err) {
         console.error('Failed to load draft document for edit:', err);
         setSubmitError('Gagal memuat dokumen draf: ' + (err.message || 'Dokumen tidak ditemukan'));
@@ -279,23 +219,20 @@ export default function BastBarangFormPage({ user }) {
     loadDraftDoc();
   }, [id]);
 
-  // Load registered users and user signature
+  // Muat daftar user & tanda tangan profil
   useEffect(() => {
     async function loadInitialData() {
       try {
         const res = await api.getApprovers('all=1').catch(() => null);
-        const list = Array.isArray(res) ? res : (res?.data || []);
+        const list = Array.isArray(res) ? res : res?.data || [];
         setApiUsers(list);
 
-        // Auto-select valid second party who is not the current user
-        if (list.length > 0) {
+        // Hanya auto-pilih penandatangan kedua pada dokumen baru
+        if (!id && list.length > 0) {
           const other = list.find((u) => !user?.id || Number(u.id) !== Number(user.id));
-          if (other) {
-            setPenyerahUserId(Number(other.id));
-          }
+          if (other) setPenyerahUserId(Number(other.id));
         }
 
-        // Check user profile for registered signature
         try {
           const me = await api.getMe();
           if (me?.user?.has_signature || me?.user?.signature_path) {
@@ -315,78 +252,176 @@ export default function BastBarangFormPage({ user }) {
       }
     }
     loadInitialData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // Combined master list of searchable pegawai
-  const allPegawai = useMemo(() => {
-    const list = [...DEFAULT_MASTER_PEGAWAI];
-    apiUsers.forEach((u) => {
-      const nip = u.nip || `KAI-${u.id}`;
-      if (!list.some((p) => p.nipp === nip || Number(p.id) === Number(u.id))) {
-        list.push({
-          id: u.id,
-          nipp: nip,
-          nama: u.name || u.nama || 'Pegawai KAI',
-          jabatan: typeof u.jabatan === 'object' ? u.jabatan?.nama : (u.jabatan || 'Staff'),
-          tempat_kedudukan: u.unit_kerja || 'Daop 6 Yogyakarta',
-          personal_area: 'PA02',
-          unit: u.unit_kerja || 'Unit Teknologi Informasi'
-        });
-      }
-    });
-    return list;
-  }, [apiUsers]);
-
-  // Handle Select Pegawai from NIPP Search
-  const handleSelectPegawaiPenerima = (pegawai) => {
-    setPenerima({
-      nama: pegawai.nama,
-      nipp: pegawai.nipp,
-      jabatan: pegawai.jabatan,
-      tempat_kedudukan: pegawai.tempat_kedudukan,
-      personal_area: pegawai.personal_area || 'PA02',
-    });
-    // Set penandatangan kedua ke user id pegawai ini jika ada
-    if (pegawai.id) {
-      setPenyerahUserId(Number(pegawai.id));
+  // Siapkan kanvas saat modal tanda tangan dibuka
+  useEffect(() => {
+    if (isSignatureModalOpen && signatureMode === 'draw') {
+      const t = setTimeout(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#0a192f';
+        ctx.lineWidth = 2.5;
+      }, 50);
+      return () => clearTimeout(t);
     }
+  }, [isSignatureModalOpen, signatureMode]);
+
+  // ---------- DERIVED ----------
+  const allPegawai = useMemo(
+    () =>
+      apiUsers.map((u) => ({
+        id: u.id,
+        nipp: u.nip || `KAI-${u.id}`,
+        nama: u.name || u.nama || 'Pegawai KAI',
+        jabatan: typeof u.jabatan === 'object' ? u.jabatan?.nama : u.jabatan || 'Staff',
+        tempat_kedudukan: u.unit_kerja || 'Daop 6 Yogyakarta',
+        personal_area: 'PA02',
+        unit: u.unit_kerja || 'Unit Teknologi Informasi',
+      })),
+    [apiUsers]
+  );
+
+  // ---------- HANDLERS: FORM ----------
+  const updateKop = (field, value) => setKop((prev) => ({ ...prev, [field]: value }));
+  const updateGeneral = (field, value) => setGeneralData((prev) => ({ ...prev, [field]: value }));
+  const updatePenyerah = (field, value) => setPenyerah((prev) => ({ ...prev, [field]: value }));
+  const updatePenerima = (field, value) => setPenerima((prev) => ({ ...prev, [field]: value }));
+
+  const applyPegawaiToPenerima = (p) => {
+    setPenerima({
+      nama: p.nama,
+      nipp: p.nipp,
+      jabatan: p.jabatan,
+      tempat_kedudukan: p.tempat_kedudukan,
+      personal_area: p.personal_area || 'PA02',
+    });
+    if (p.id) setPenyerahUserId(Number(p.id));
+  };
+
+  const handleSelectPegawaiPenerima = (p) => {
+    applyPegawaiToPenerima(p);
     setIsSearchNippModalOpen(false);
     setNippSearchQuery('');
   };
 
-  // Canvas Signature Handlers
-  const initCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#0a192f';
-    ctx.lineWidth = 2.5;
+  const handleNippChange = (val) => {
+    const found = allPegawai.find((p) => p.nipp && p.nipp.toLowerCase() === val.trim().toLowerCase());
+    if (found) applyPegawaiToPenerima(found);
+    else updatePenerima('nipp', val);
   };
 
-  useEffect(() => {
-    if (isSignatureModalOpen && signatureMode === 'draw') {
-      setTimeout(() => initCanvas(), 50);
+  // ---------- HANDLERS: ITEMS ----------
+  const handleAddItem = () => setItems((prev) => [...prev, newItemRow(prev.length + 1)]);
+
+  const handleItemChange = (rowId, field, value) =>
+    setItems((prev) => prev.map((it) => (it.id === rowId ? { ...it, [field]: value } : it)));
+
+  const handleDeleteItem = (rowId) => {
+    if (items.length <= 1) {
+      setSubmitError('Dokumen BAST Barang wajib memiliki minimal 1 (satu) item barang.');
+      return;
     }
-  }, [isSignatureModalOpen, signatureMode]);
+    setItems((prev) => prev.filter((it) => it.id !== rowId));
+  };
+
+  const handleOpenSapModal = async () => {
+    setIsSapModalOpen(true);
+    setSelectedSapIds([]);
+    try {
+      setIsLoadingAssets(true);
+      const res = await api.getAssets().catch(() => null);
+      const rawList = Array.isArray(res) ? res : res?.data || [];
+      if (rawList.length > 0) {
+        setSapAssets(rawList.map(normalizeMasterAsset));
+      } else {
+        setSapAssets([
+          normalizeMasterAsset({
+            id: 'sap-101',
+            ci_id: 'IT.045.0120.1.B060.00001',
+            product_name: '8U, 19", 12U',
+            manufacturer: 'IndoRack',
+            serial_number: 'WM_PAM DAOP',
+            status_ci: 'Deployed',
+            tier_1: 'Hardware',
+            tier_2: 'Data Center',
+            tier_3: 'Rack Server / wallmount',
+            company: 'PT Kereta Api Indonesia (Persero)',
+            site: '9160 - Information Sys',
+          }),
+        ]);
+      }
+    } catch (err) {
+      console.error('Error fetching assets:', err);
+    } finally {
+      setIsLoadingAssets(false);
+    }
+  };
+
+  const handleImportSelectedSap = () => {
+    const selected = sapAssets.filter((a) => selectedSapIds.includes(a.id));
+    const newItems = selected.map((raw, idx) => {
+      const asset = normalizeMasterAsset(raw);
+      return {
+        id: Date.now() + idx,
+        nama_barang: asset.product_name || 'Perangkat TI',
+        brand_series: asset.manufacturer || asset.tier_3 || '-',
+        no_inventaris: asset.ci_id || `INV-00${items.length + idx + 1}`,
+        serial_number: asset.serial_number || `SN-00${items.length + idx + 1}`,
+        keterangan:
+          asset.keterangan ||
+          [asset.status_ci, asset.tier_2, asset.tier_3, asset.site].filter(Boolean).join(' • ') ||
+          'Kondisi baik',
+      };
+    });
+    setItems((prev) => [...prev, ...newItems]);
+    setIsSapModalOpen(false);
+  };
+
+  // ---------- HANDLERS: TANDA TANGAN ----------
+  const handleSignatureFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+      setSignatureError('Format file harus berupa gambar PNG atau JPG/JPEG.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setSignatureError('Ukuran file tanda tangan maksimal 5 MB.');
+      return;
+    }
+    setSignatureError(null);
+    setSelectedSignatureFile(file);
+    const reader = new FileReader();
+    reader.onload = (ev) => setSignatureUploadPreview(ev.target.result);
+    reader.readAsDataURL(file);
+  };
+
+  const switchSignatureMode = (mode) => {
+    setSignatureMode(mode);
+    setSignatureError(null);
+    // Kanvas dibuat ulang saat kembali ke mode goresan, jadi status goresan direset
+    if (mode === 'draw') setHasDrawnSignature(false);
+  };
 
   const getCanvasCoords = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
     return {
-      x: (clientX - rect.left) * (canvas.width / rect.width),
-      y: (clientY - rect.top) * (canvas.height / rect.height)
+      x: (e.clientX - rect.left) * (canvas.width / rect.width),
+      y: (e.clientY - rect.top) * (canvas.height / rect.height),
     };
   };
 
   const startDrawing = (e) => {
-    e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
+    canvas.setPointerCapture?.(e.pointerId);
     const ctx = canvas.getContext('2d');
     const { x, y } = getCanvasCoords(e);
     ctx.beginPath();
@@ -398,7 +433,6 @@ export default function BastBarangFormPage({ user }) {
 
   const draw = (e) => {
     if (!isDrawingRef.current) return;
-    e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -414,292 +448,168 @@ export default function BastBarangFormPage({ user }) {
   const handleClearSignature = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     setHasDrawnSignature(false);
   };
 
-  // Load SAP Master Assets
-  const handleOpenSapModal = async () => {
-    setIsSapModalOpen(true);
-    setSelectedSapIds([]);
-    try {
-      setIsLoadingAssets(true);
-      const res = await api.getAssets().catch(() => null);
-      if (res && res.data && res.data.length > 0) {
-        setSapAssets(res.data);
-      } else {
-        setSapAssets([
-          {
-            id: 'sap-101',
-            no_inventaris: 'INV-001',
-            nama: 'Laptop Dell',
-            brand: 'Latitude 5440',
-            serial_number: 'SN-001',
-            keterangan: 'Kondisi baik',
-          },
-          {
-            id: 'sap-102',
-            no_inventaris: 'INV-002',
-            nama: 'Monitor Dell 24"',
-            brand: 'UltraSharp U2422H',
-            serial_number: 'SN-002',
-            keterangan: 'Layar jernih normal',
-          },
-          {
-            id: 'sap-103',
-            no_inventaris: 'INV-003',
-            nama: 'Docking Station Type-C',
-            brand: 'Dell WD19S',
-            serial_number: 'SN-003',
-            keterangan: 'Aksesoris operasional lengkap',
-          },
-        ]);
-      }
-    } catch (err) {
-      console.error('Error fetching assets:', err);
-    } finally {
-      setIsLoadingAssets(false);
-    }
-  };
+  // ---------- PAYLOAD & VALIDASI ----------
+  const buildData = () => ({
+    tanggal_serah_terima: generalData.tanggal_serah_terima,
+    tempat_serah_terima: generalData.tempat_serah_terima,
+    nama_unit: generalData.nama_unit,
+    wilayah: generalData.wilayah,
+    penyerah: {
+      nama: penyerah.nama,
+      nipp: penyerah.nipp,
+      jabatan: penyerah.jabatan,
+      tempat_kedudukan: penyerah.tempat_kedudukan,
+      personal_area: penyerah.personal_area,
+    },
+    penerima: {
+      nama: penerima.nama,
+      nipp: penerima.nipp,
+      jabatan: penerima.jabatan,
+      tempat_kedudukan: penerima.tempat_kedudukan,
+      personal_area: penerima.personal_area,
+      owner_responsible: penerima.nama,
+      custodian: generalData.nama_unit,
+    },
+  });
 
-  const handleImportSelectedSap = () => {
-    const selected = sapAssets.filter((a) => selectedSapIds.includes(a.id));
-    const newItems = selected.map((asset, idx) => ({
-      id: Date.now() + idx,
-      nama_barang: asset.nama || asset.nama_aset || 'Laptop Dell',
-      brand_series: asset.brand || asset.merk || 'Latitude 5440',
-      no_inventaris: asset.no_inventaris || asset.nomor_aset || `INV-00${items.length + idx + 1}`,
-      serial_number: asset.serial_number || asset.sn || `SN-00${items.length + idx + 1}`,
-      keterangan: asset.keterangan || 'Kondisi baik',
+  const buildItems = () =>
+    items.map((it) => ({
+      nama_barang: it.nama_barang,
+      brand_series: it.brand_series || null,
+      no_inventaris: it.no_inventaris,
+      serial_number: it.serial_number || null,
+      keterangan: it.keterangan || null,
     }));
 
-    setItems((prev) => [...prev, ...newItems]);
-    setIsSapModalOpen(false);
-  };
-
-  // Add empty manual asset row
-  const handleAddManualAsset = () => {
-    const newItem = {
-      id: Date.now(),
-      nama_barang: '',
-      brand_series: '',
-      no_inventaris: `INV-00${items.length + 1}`,
-      serial_number: '',
-      keterangan: 'Kondisi baik',
-    };
-    setEditingItem(newItem);
-    setIsEditModalOpen(true);
-  };
-
-  const handleSaveEditedItem = (saved) => {
-    if (!saved.nama_barang || !saved.nama_barang.trim()) {
-      alert('Nama barang wajib diisi');
-      return;
-    }
-    if (!saved.no_inventaris || !saved.no_inventaris.trim()) {
-      alert('Nomor inventaris wajib diisi');
-      return;
-    }
-    setItems((prev) => {
-      const exists = prev.some((it) => it.id === saved.id);
-      if (exists) {
-        return prev.map((it) => (it.id === saved.id ? saved : it));
-      }
-      return [...prev, saved];
-    });
-    setIsEditModalOpen(false);
-    setEditingItem(null);
-  };
-
-  const handleDeleteItem = (id) => {
-    if (items.length <= 1) {
-      alert('Dokumen BAST Barang wajib memiliki minimal 1 (satu) item barang.');
-      return;
-    }
-    setItems(items.filter((it) => it.id !== id));
-  };
-
-  // Validate form prior to submit or draft
   const validateForm = () => {
-    if (!generalData.tanggal_serah_terima || !generalData.tempat_serah_terima || !generalData.nama_unit || !generalData.wilayah) {
+    const g = generalData;
+    if (!g.tanggal_serah_terima || !g.tempat_serah_terima || !g.nama_unit || !g.wilayah) {
       setSubmitError('Informasi umum serah terima (Tanggal, Tempat, Nama Unit, Wilayah) wajib lengkap.');
       return false;
     }
-
     if (!penyerah.nama || !penyerah.nipp || !penyerah.jabatan || !penyerah.tempat_kedudukan || !penyerah.personal_area) {
       setSubmitError('Data Pihak I Penyerah wajib diisi lengkap.');
       return false;
     }
-
     if (!penerima.nama || !penerima.nipp || !penerima.jabatan || !penerima.tempat_kedudukan || !penerima.personal_area) {
       setSubmitError('Data Pihak II Penerima wajib diisi lengkap.');
       return false;
     }
-
     if (items.length === 0) {
       setSubmitError('Daftar barang serah terima (items) minimal 1 item.');
       return false;
     }
-
+    if (items.some((it) => !it.nama_barang.trim() || !it.no_inventaris.trim())) {
+      setSubmitError('Setiap baris barang wajib memiliki Nama Barang dan No. Inventaris.');
+      return false;
+    }
     return true;
   };
 
-  // -----------------------------------------------------------------------
-  // handleSaveDraft: simpan/update draft tanpa submit, lalu refresh state
-  // -----------------------------------------------------------------------
+  // ---------- PRATINJAU PDF ----------
+  const handleOpenPreviewPdf = async () => {
+    setIsPreviewPdfModalOpen(true);
+    setIsLoadingPreviewPdf(true);
+    setPreviewPdfError(null);
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+    setPreviewPdfBlobUrl(null);
+
+    try {
+      const blob = await api.previewPdf({ type: 'ho01', data: buildData(), items: buildItems() });
+      const url = URL.createObjectURL(blob);
+      blobUrlRef.current = url;
+      setPreviewPdfBlobUrl(url);
+    } catch (err) {
+      console.error('Gagal memuat pratinjau PDF:', err);
+      setPreviewPdfError(err.message || 'Gagal menghasilkan pratinjau PDF dari server.');
+    } finally {
+      setIsLoadingPreviewPdf(false);
+    }
+  };
+
+  const handleClosePreviewPdf = () => {
+    setIsPreviewPdfModalOpen(false);
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+    setPreviewPdfBlobUrl(null);
+  };
+
+  // ---------- SIMPAN DRAF ----------
   const handleSaveDraft = async () => {
+    setSubmitError(null);
+    setSubmitSuccess(null);
     if (!validateForm()) return;
     setIsSavingDraft(true);
-    setSubmitError(null);
     setDraftSavedAt(null);
 
     const payload = {
       type: 'ho01',
-      data: {
-        tanggal_serah_terima: generalData.tanggal_serah_terima,
-        tempat_serah_terima: generalData.tempat_serah_terima,
-        nama_unit: generalData.nama_unit,
-        wilayah: generalData.wilayah,
-        penyerah: {
-          nama: penyerah.nama,
-          nipp: penyerah.nipp,
-          jabatan: penyerah.jabatan,
-          tempat_kedudukan: penyerah.tempat_kedudukan,
-          personal_area: penyerah.personal_area,
-        },
-        penerima: {
-          nama: penerima.nama,
-          nipp: penerima.nipp,
-          jabatan: penerima.jabatan,
-          tempat_kedudukan: penerima.tempat_kedudukan,
-          personal_area: penerima.personal_area,
-          owner_responsible: penerima.nama,
-          custodian: generalData.nama_unit,
-        },
-      },
-      items: items.map((it) => ({
-        id: it.id,
-        nama_barang: it.nama_barang,
-        brand_series: it.brand_series || null,
-        no_inventaris: it.no_inventaris,
-        serial_number: it.serial_number || null,
-        keterangan: it.keterangan || null,
-      })),
+      data: buildData(),
+      items: buildItems(),
       submit: false,
       approver_id: Number(penyerahUserId) || 25,
     };
 
     try {
-      let savedDoc;
       if (isEditMode) {
-        // Update existing draft — kirim seluruh form terbaru
-        const res = await api.updateDocument(id, payload);
-        console.log('Update draft response:', res);
-        savedDoc = res?.document || res?.data || res;
+        await api.updateDocument(id, payload);
       } else {
-        // Buat draft baru
         const res = await api.createDocument(payload);
-        savedDoc = res?.document || res?.data || res;
-        // Redirect ke edit route agar URL mendapat ID
+        const savedDoc = res?.document || res?.data || res;
         const newId = savedDoc?.id;
         if (newId) {
-          setIsSavingDraft(false);
           setDraftSavedAt(new Date());
           setTimeout(() => navigate(`/bast-barang/${newId}/edit`), 800);
           return;
         }
       }
-
-      // Refresh state dari respons server (pakai data terbaru yang tersimpan)
-      const doc = savedDoc || {};
-      const data = doc?.data || {};
-
-      if (data.tanggal_serah_terima || data.tempat_serah_terima || data.nama_unit || data.wilayah) {
-        setGeneralData({
-          tanggal_serah_terima: data.tanggal_serah_terima || generalData.tanggal_serah_terima,
-          tempat_serah_terima: data.tempat_serah_terima || generalData.tempat_serah_terima,
-          nama_unit: data.nama_unit || generalData.nama_unit,
-          wilayah: data.wilayah || generalData.wilayah,
-        });
-      }
-      if (data.penyerah) {
-        setPenyerah((prev) => ({
-          nama: data.penyerah.nama || prev.nama,
-          nipp: data.penyerah.nipp || prev.nipp,
-          jabatan: data.penyerah.jabatan || prev.jabatan,
-          tempat_kedudukan: data.penyerah.tempat_kedudukan || prev.tempat_kedudukan,
-          personal_area: data.penyerah.personal_area || prev.personal_area,
-        }));
-      }
-      if (data.penerima) {
-        setPenerima((prev) => ({
-          nama: data.penerima.nama || prev.nama,
-          nipp: data.penerima.nipp || prev.nipp,
-          jabatan: data.penerima.jabatan || prev.jabatan,
-          tempat_kedudukan: data.penerima.tempat_kedudukan || prev.tempat_kedudukan,
-          personal_area: data.penerima.personal_area || prev.personal_area,
-        }));
-      }
-      // Note handling removed (state no longer exists)
-      const secondPartyId = doc.penyerah_user_id || data.penyerah_user_id || doc.approver_id;
-      if (secondPartyId) setPenyerahUserId(Number(secondPartyId));
-      const docItems = doc.items || data.items;
-      if (Array.isArray(docItems) && docItems.length > 0) {
-        setItems(docItems.map((it, idx) => ({
-          id: it.id || idx + 1,
-          nama_barang: it.nama_barang || it.nama || 'Perangkat TI',
-          brand_series: it.brand_series || it.brand || '',
-          no_inventaris: it.no_inventaris || it.nomor_inventaris || '',
-          serial_number: it.serial_number || '',
-          keterangan: it.keterangan || '',
-        })));
-      }
-
       setDraftSavedAt(new Date());
-      // Auto-hide success badge setelah 4 detik
       setTimeout(() => setDraftSavedAt(null), 4000);
     } catch (err) {
       console.error('Save draft error:', err);
-      setSubmitError('Gagal menyimpan draf: ' + (err.message || 'Terjadi kesalahan'));
+      const msg = err.errors ? Object.values(err.errors).flat().join(' | ') : err.message || 'Terjadi kesalahan';
+      setSubmitError('Gagal menyimpan draf: ' + msg);
     } finally {
       setIsSavingDraft(false);
     }
   };
 
-  // Triggered when user clicks "Sahkan & Tanda Tangani Langsung"
+  // ---------- SAHKAN & TANDA TANGANI ----------
   const handleOpenSignatureModal = () => {
     setSubmitError(null);
     setSubmitSuccess(null);
+    setSignatureError(null);
     if (!validateForm()) return;
     setIsSignatureModalOpen(true);
   };
 
-  // Execute Submission
-  const handleSubmitDocument = async (submitNow) => {
-    if (!validateForm()) return;
+  const validateSignature = () => {
+    if (!signaturePin.trim()) return 'PIN tanda tangan pembuat (signature_pin) wajib diisi.';
+    if (signatureMode === 'upload' && !selectedSignatureFile)
+      return 'Silakan pilih berkas gambar tanda tangan (PNG/JPG) terlebih dahulu. Tanda tangan tidak boleh kosong.';
+    if (signatureMode === 'draw' && !hasDrawnSignature)
+      return 'Silakan goreskan tanda tangan pada bidang kanvas terlebih dahulu. Tanda tangan tidak boleh kosong.';
+    if (signatureMode === 'saved' && !hasServerSignature)
+      return 'Akun Anda belum memiliki tanda tangan tersimpan. Silakan pilih opsi Goresan Langsung atau Upload Gambar.';
+    if (!isAgreementChecked) return 'Harap centang konfirmasi pernyataan keabsahan serah terima.';
+    return null;
+  };
 
-    if (submitNow) {
-      if (!signaturePin || !signaturePin.trim()) {
-        setSignatureError('PIN tanda tangan pembuat (signature_pin) wajib diisi.');
-        return;
-      }
-      if (signatureMode === 'upload' && !selectedSignatureFile) {
-        setSignatureError('Silakan pilih berkas gambar tanda tangan (PNG/JPG) terlebih dahulu. Tanda tangan tidak boleh kosong.');
-        return;
-      }
-      if (signatureMode === 'draw' && !hasDrawnSignature) {
-        setSignatureError('Silakan goreskan tanda tangan pada bidang kanvas terlebih dahulu. Tanda tangan tidak boleh kosong.');
-        return;
-      }
-      if (signatureMode === 'saved' && !hasServerSignature) {
-        setSignatureError('Akun Anda belum memiliki tanda tangan tersimpan. Silakan pilih opsi Goresan Langsung atau Upload Gambar.');
-        return;
-      }
-      if (!isAgreementChecked) {
-        setSignatureError('Harap centang konfirmasi pernyataan keabsahan serah terima.');
-        return;
-      }
+  const handleSubmitDocument = async () => {
+    if (!validateForm()) return;
+    const sigErr = validateSignature();
+    if (sigErr) {
+      setSignatureError(sigErr);
+      return;
     }
 
     setIsSubmitting(true);
@@ -708,770 +618,733 @@ export default function BastBarangFormPage({ user }) {
 
     try {
       const secondPartyId = Number(penyerahUserId) || 25;
+      const pin = String(signaturePin).trim();
 
-      // 1. Jika submitNow dan mode upload atau draw, upload tanda tangan ke profil user di backend terlebih dahulu
-      if (submitNow) {
-        if (signatureMode === 'upload' && selectedSignatureFile) {
+      // 1. Sinkronkan tanda tangan baru ke profil pengguna
+      if (signatureMode === 'upload' && selectedSignatureFile) {
+        const formData = new FormData();
+        formData.append('signature', selectedSignatureFile);
+        formData.append('pin', pin);
+        await api.uploadSignature(formData);
+      } else if (signatureMode === 'draw' && hasDrawnSignature && canvasRef.current) {
+        const blob = await new Promise((resolve) => canvasRef.current.toBlob(resolve, 'image/png'));
+        if (blob) {
           const formData = new FormData();
-          formData.append('signature', selectedSignatureFile);
-          formData.append('pin', String(signaturePin).trim());
+          formData.append('signature', blob, 'signature_draw.png');
+          formData.append('pin', pin);
           await api.uploadSignature(formData);
-        } else if (signatureMode === 'draw' && hasDrawnSignature && canvasRef.current) {
-          const canvas = canvasRef.current;
-          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-          if (blob) {
-            const formData = new FormData();
-            formData.append('signature', blob, 'signature_draw.png');
-            formData.append('pin', String(signaturePin).trim());
-            await api.uploadSignature(formData);
-          }
         }
       }
 
-      // 2. Struktur payload sesuai format spesifikasi BAST Barang (HO-01)
-      let payload = {
-        type: 'ho01',
-        data: {
-          tanggal_serah_terima: generalData.tanggal_serah_terima,
-          tempat_serah_terima: generalData.tempat_serah_terima,
-          nama_unit: generalData.nama_unit,
-          wilayah: generalData.wilayah,
-          penyerah: {
-            nama: penyerah.nama,
-            nipp: penyerah.nipp,
-            jabatan: penyerah.jabatan,
-            tempat_kedudukan: penyerah.tempat_kedudukan,
-            personal_area: penyerah.personal_area,
-          },
-          penerima: {
-            nama: penerima.nama,
-            nipp: penerima.nipp,
-            jabatan: penerima.jabatan,
-            tempat_kedudukan: penerima.tempat_kedudukan,
-            personal_area: penerima.personal_area,
-            owner_responsible: penerima.nama,
-            custodian: generalData.nama_unit,
-          },
-        },
-        items: items.map((it) => ({
-          nama_barang: it.nama_barang,
-          brand_series: it.brand_series || null,
-          no_inventaris: it.no_inventaris,
-          serial_number: it.serial_number || null,
-          keterangan: it.keterangan || null,
-        })),
-        submit: submitNow,
-      };
-
-      if (submitNow) {
-        payload.penyerah_user_id = secondPartyId;
-        payload.approver_id = secondPartyId;
-        payload.signature_pin = String(signaturePin).trim();
-        // Note omitted from payload (state removed)
-      } else {
-        payload.approver_id = secondPartyId;
-      }
-
+      // 2. Kirim dokumen
+      const data = buildData();
+      const docItems = buildItems();
       let res;
       let targetDocId = id;
 
       if (isEditMode) {
-        // A. Perbarui data formulir draf terlebih dahulu
-        await api.updateDocument(id, {
-          data: payload.data,
-          items: payload.items,
-        });
-
-        // B. Jika user mengesahkan & tanda tangan langsung, panggil endpoint submit agar status resmi menjadi in_review
-        if (submitNow) {
+        if (isRevisionMode) {
+          res = await api.reviseDocument(id, {
+            data,
+            items: docItems,
+            catatan_revisi: note && note.trim() ? note.trim() : 'Telah diperbaiki sesuai catatan.',
+          });
+        } else {
+          await api.updateDocument(id, { data, items: docItems });
           res = await api.submitDocument(id, {
             approver_id: secondPartyId,
             penyerah_user_id: secondPartyId,
-            signature_pin: String(signaturePin).trim(),
+            signature_pin: pin,
             note: note && note.trim() ? note.trim() : null,
           });
         }
       } else {
-        // Buat dokumen baru di server
-        res = await api.createDocument(payload);
+        res = await api.createDocument({
+          type: 'ho01',
+          data,
+          items: docItems,
+          submit: true,
+          penyerah_user_id: secondPartyId,
+          approver_id: secondPartyId,
+          signature_pin: pin,
+        });
         targetDocId = res?.document?.id || res?.data?.id || res?.id;
       }
 
       setIsSignatureModalOpen(false);
-      setSubmitSuccess(
-        submitNow
-          ? 'BAST Barang berhasil ditandatangani pembuat dan status resmi diajukan (in_review)!'
-          : (isEditMode ? 'Perubahan draf BAST Barang berhasil disimpan!' : 'Draf BAST Barang baru berhasil disimpan!')
-      );
-
-      setTimeout(() => {
-        if (targetDocId) {
-          navigate(`/bast-barang/${targetDocId}`);
-        } else {
-          navigate('/bast-barang');
-        }
-      }, 1500);
+      setSubmitSuccess('BAST Barang berhasil ditandatangani pembuat dan status resmi diajukan (in_review)!');
+      setTimeout(() => navigate(targetDocId ? `/bast-barang/${targetDocId}` : '/bast-barang'), 1500);
     } catch (err) {
       console.error('Submission error:', err);
-      const msg = err.message || (err.errors ? Object.values(err.errors).flat().join(', ') : 'Gagal memproses dokumen BAST.');
+      const msg = err.errors
+        ? Object.values(err.errors).flat().join(' | ')
+        : err.message || 'Gagal memproses dokumen BAST.';
       setSubmitError(msg);
-      if (isSignatureModalOpen) {
-        setSignatureError(msg);
-      }
+      setSignatureError(msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  // ---------- RENDER ----------
   if (isLoadingDoc) {
     return (
-      <div className="w-full max-w-4xl mx-auto py-24 text-center space-y-4">
-        <Loader2 className="w-8 h-8 text-[#f05a22] animate-spin mx-auto" />
-        <p className="text-sm font-semibold text-slate-700">Memuat data draf BAST Barang...</p>
+      <div className="w-full max-w-[1050px] mx-auto py-24 flex flex-col items-center justify-center gap-3 text-slate-500">
+        <Loader2 className="w-8 h-8 animate-spin text-[#f05a22]" />
+        <span className="text-sm font-semibold">Memuat data draf BAST Barang...</span>
       </div>
     );
   }
 
+  const metaRows = [
+    ['Nomor', 'nomor', 'font-mono'],
+    ['Tanggal Terbit', 'tanggal_terbit', ''],
+    ['Status Revisi', 'status_revisi', ''],
+    ['Halaman', 'halaman', ''],
+  ];
+
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-6 pb-24 select-none">
-      {/* Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="w-full max-w-[1050px] mx-auto pb-12">
+      {/* Page Title */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6">
         <div>
-          <button
-            type="button"
-            onClick={() => navigate(isEditMode ? `/bast-barang/${id}` : '/bast-barang')}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-medium mb-1 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            {isEditMode ? 'Kembali ke Pratinjau Dokumen' : 'Kembali ke Daftar BAST'}
-          </button>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-              {isEditMode ? `Edit Draf BAST Barang #${id}` : 'Formulir BAST Serah Terima Barang (HO-01)'}
-            </h1>
-            {isEditMode ? (
-              <span className="text-[11px] font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1 shadow-2xs">
-                <Edit3 className="w-3 h-3 text-amber-700" />
-                MODE EDIT DRAF
-              </span>
-            ) : (
-              <span className="text-[11px] font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                ALUR DUA PIHAK (TANPA APPROVAL)
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            {isEditMode && (
+              <span className="px-2.5 py-0.5 bg-amber-100 text-amber-800 border border-amber-300 rounded-md text-xs font-extrabold uppercase tracking-wide flex items-center gap-1.5">
+                <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                {isRevisionMode ? 'Mode Revisi' : 'Mode Edit Draf'}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-1 max-w-4xl leading-relaxed">
-            {isEditMode
-              ? 'Anda sedang mengedit berkas draf BAST. Perubahan data dapat disimpan kembali sebagai draf atau langsung disahkan & ditandatangani secara digital.'
-              : 'Berita Acara Serah Terima Barang / Perangkat Keras TI antar pegawai PT Kereta Api Indonesia (Persero). Dokumen langsung ditandatangani oleh pembuat dan diteruskan langsung ke pihak penandatangan kedua tanpa alur approval bertingkat.'}
+          <h1 className="text-3xl font-extrabold text-[#0b2046] tracking-tight mb-1">
+            {isRevisionMode
+              ? `Revisi BAST Serah Terima Barang #${id}`
+              : isEditMode
+                ? `Edit Draf BAST Barang #${id}`
+                : 'Formulir BAST Serah Terima Barang'}
+          </h1>
+          <p className="text-sm text-slate-500">
+            Berita Acara Serah Terima Barang / Perangkat Keras TI antar pegawai PT Kereta Api Indonesia (Persero).
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <DocumentImportActions
+            type="ho01"
+            mode="form"
+            onPreviewData={(importedData, importedItems) => {
+              if (importedData && typeof importedData === 'object') {
+                setGeneralData((prev) => ({
+                  tanggal_serah_terima: importedData.tanggal_serah_terima || prev.tanggal_serah_terima,
+                  tempat_serah_terima: importedData.tempat_serah_terima || prev.tempat_serah_terima,
+                  nama_unit: importedData.nama_unit || prev.nama_unit,
+                  wilayah: importedData.wilayah || prev.wilayah,
+                }));
+                if (importedData.penyerah) setPenyerah((prev) => ({ ...prev, ...importedData.penyerah }));
+                if (importedData.penerima) setPenerima((prev) => ({ ...prev, ...importedData.penerima }));
+              }
+              if (Array.isArray(importedItems) && importedItems.length > 0) {
+                setItems(importedItems.map((it, idx) => ({ ...mapDocItem(it, idx), id: Date.now() + idx })));
+              }
+              setSubmitSuccess('Data hasil import berhasil dimuat ke dalam formulir HO-01.');
+            }}
+            onDraftCreated={(doc) => {
+              const newId = doc?.id || doc?.document?.id;
+              navigate(newId ? `/bast-barang/${newId}` : '/bast-barang');
+            }}
+          />
+          <button
+            type="button"
+            onClick={handleOpenPreviewPdf}
+            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+          >
+            <FileText className="w-3.5 h-3.5 text-sky-600" />
+            Pratinjau PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(isEditMode ? `/bast-barang/${id}` : '/bast-barang')}
+            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors"
+          >
+            ← {isEditMode ? 'Kembali ke Dokumen' : 'Kembali ke Daftar'}
+          </button>
         </div>
       </div>
 
-      {/* Non-Draft Lock Notice */}
+      {/* Info Banner */}
+      <div className="border rounded-xl p-4 flex flex-col md:flex-row md:items-center gap-4 mb-6 shadow-xs bg-[#f4f7fa] border-[#e2e8f0]">
+        <div className="flex items-center gap-2.5">
+          <span className="w-2.5 h-2.5 rounded-full animate-pulse bg-orange-600"></span>
+          <span className="text-sm font-bold text-[#0b2046]">Mode Aktif: Serah Terima Barang [HO - 01]</span>
+        </div>
+        <div className="px-2.5 py-1 text-xs font-extrabold rounded tracking-wide w-fit bg-blue-100 text-[#0b2046]">
+          ALUR DUA PIHAK (TANPA APPROVAL)
+        </div>
+        <div className="md:ml-auto flex items-center gap-2 text-xs text-slate-600">
+          <Info className="w-4 h-4 text-[#f05a22] shrink-0" />
+          <span>
+            Setelah ditandatangani pembuat, status menjadi <strong>in_review</strong> menunggu tanda tangan pihak kedua.
+          </span>
+        </div>
+      </div>
+
+      {/* Non-draft lock */}
       {isLockedNonDraft && (
-        <div className="p-4 bg-amber-50 border-2 border-amber-300 text-amber-900 rounded-xl text-xs font-medium flex items-center justify-between gap-4 shadow-sm animate-in fade-in">
+        <div className="mb-6 p-4 bg-amber-50 border-2 border-amber-300 text-amber-900 rounded-xl text-xs font-medium flex items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-2.5">
             <Lock className="w-5 h-5 text-amber-600 shrink-0" />
             <span>
-              <strong>Perhatian:</strong> Dokumen BAST ini tidak lagi berstatus draf (Status: <strong className="uppercase">{existingDoc?.status || 'in_review'}</strong>). Dokumen yang sudah ditandatangani atau dalam proses penandatanganan pihak kedua tidak dapat diedit kembali.
+              <strong>Perhatian:</strong> Dokumen BAST ini tidak lagi berstatus draf (Status:{' '}
+              <strong className="uppercase">{existingDoc?.status || 'in_review'}</strong>) sehingga tidak dapat diubah.
             </span>
           </div>
           <button
             type="button"
             onClick={() => navigate(`/bast-barang/${id}`)}
-            className="px-3.5 py-1.5 bg-[#0a192f] hover:bg-[#122b52] text-white rounded-lg font-bold shrink-0 transition-colors"
+            className="px-3.5 py-1.5 bg-[#0b2046] hover:bg-[#122b52] text-white rounded-lg font-bold shrink-0 transition-colors"
           >
             Buka Dokumen
           </button>
         </div>
       )}
 
-      {/* Notification Banner */}
+      {/* Notifications */}
       {submitSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl text-sm font-semibold flex items-center justify-between shadow-sm animate-in fade-in">
-          <div className="flex items-center gap-2.5">
+        <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>{submitSuccess} Mengalihkan ke halaman utama...</span>
+            <span className="font-semibold">{submitSuccess}</span>
           </div>
-          <button type="button" onClick={() => setSubmitSuccess(null)} className="text-emerald-700 hover:text-emerald-900">
+          <button type="button" onClick={() => setSubmitSuccess(null)} aria-label="Tutup pesan" className="text-emerald-700">
             ✕
           </button>
         </div>
       )}
-
       {submitError && (
-        <div className="p-4 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl text-sm font-semibold flex items-center justify-between shadow-sm animate-in fade-in">
-          <div className="flex items-center gap-2.5">
+        <div className="mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-            <span>{submitError}</span>
+            <span className="font-medium">{submitError}</span>
           </div>
-          <button type="button" onClick={() => setSubmitError(null)} className="text-rose-700 hover:text-rose-900">
+          <button type="button" onClick={() => setSubmitError(null)} aria-label="Tutup pesan" className="text-rose-700">
             ✕
           </button>
         </div>
       )}
-
-      {/* SECTION 1: INFORMASI SERAH TERIMA */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="bg-[#0a192f] text-white p-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-white">
-              <Calendar className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-xs font-bold tracking-tight">1. Informasi Serah Terima</h2>
-              <p className="text-[10px] text-slate-300">Waktu, tempat, unit kerja, dan wilayah kedinasan</p>
-            </div>
-          </div>
-          <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-white/15 text-white">
-            DATA BAST
+      {draftSavedAt && (
+        <div className="mb-6 p-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl flex items-center gap-2 text-xs">
+          <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Draf berhasil disimpan pada{' '}
+            <strong>
+              {draftSavedAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </strong>
+            . Anda dapat melanjutkan pengeditan.
           </span>
         </div>
+      )}
 
-        <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1">
-              Tanggal Serah Terima *
-            </label>
+      {/* === SHEET KERTAS FORMULIR (HO-01) === */}
+      <div className="w-full bg-white border border-slate-300 shadow-md p-6 sm:p-10 font-sans text-slate-900 rounded-none md:rounded-lg">
+        {/* 1. KOP */}
+        <div className="border border-black">
+          <div className="grid grid-cols-12 border-b border-black">
+            <div className="col-span-3 border-r border-black p-3 flex items-center justify-center bg-white">
+              <img
+                src="/images/kai_logo.png"
+                alt="Logo PT Kereta Api Indonesia (Persero)"
+                className="h-10 sm:h-12 w-auto object-contain"
+              />
+            </div>
+            <div className="col-span-5 border-r border-black p-3 text-center flex flex-col justify-center bg-white">
+              <div className="font-extrabold text-xs sm:text-sm tracking-wider text-black uppercase">
+                PT KERETA API INDONESIA (PERSERO)
+              </div>
+              <div className="font-bold text-xs tracking-wider text-black uppercase mt-0.5">SISTEM INFORMASI</div>
+            </div>
+            <div className="col-span-4 p-0 bg-white text-[11px] leading-tight">
+              <table className="w-full h-full border-collapse">
+                <tbody>
+                  {metaRows.map(([label, field, extra], i) => (
+                    <tr key={field} className={i < metaRows.length - 1 ? 'border-b border-black' : ''}>
+                      <td className="w-24 px-2 py-1 font-semibold border-r border-black text-black">{label}</td>
+                      <td className="px-2 py-0.5 text-black">
+                        <input
+                          type="text"
+                          value={kop[field]}
+                          onChange={(e) => updateKop(field, e.target.value)}
+                          aria-label={label}
+                          className={`w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5 ${extra}`}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="grid grid-cols-12">
+            <div className="col-span-3 border-r border-black p-2 flex items-center justify-center bg-white">
+              <span className="border-2 border-[#f05a22] text-[#f05a22] font-black text-xs px-3.5 py-1 rounded tracking-widest uppercase">
+                TERBATAS
+              </span>
+            </div>
+            <div className="col-span-9 p-2 text-center flex items-center justify-center bg-white">
+              <input
+                type="text"
+                value={kop.judul}
+                onChange={(e) => updateKop('judul', e.target.value)}
+                aria-label="Judul formulir"
+                className="w-full text-center bg-transparent border-0 font-black text-xs sm:text-sm tracking-wider text-black uppercase focus:outline-none focus:ring-1 focus:ring-black"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 2. KOTAK PARAMETER */}
+        <div className="border border-black p-3.5 my-4 space-y-2.5 text-xs text-black bg-white">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <span className="w-40 font-semibold">Tanggal Serah Terima *</span>
+            <span className="hidden sm:inline font-semibold">:</span>
             <input
               type="date"
               value={generalData.tanggal_serah_terima}
-              onChange={(e) => setGeneralData({ ...generalData, tanggal_serah_terima: e.target.value })}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-semibold focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              onChange={(e) => updateGeneral('tanggal_serah_terima', e.target.value)}
+              className={underlineInput}
             />
           </div>
-
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1">
-              Tempat Serah Terima *
-            </label>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <span className="w-40 font-semibold">Tempat Serah Terima *</span>
+            <span className="hidden sm:inline font-semibold">:</span>
             <input
               type="text"
               value={generalData.tempat_serah_terima}
-              onChange={(e) => setGeneralData({ ...generalData, tempat_serah_terima: e.target.value })}
+              onChange={(e) => updateGeneral('tempat_serah_terima', e.target.value)}
               placeholder="Contoh: Daop 6 Yogyakarta"
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className={underlineInput}
             />
           </div>
-
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1">
-              Nama Unit Pengelola *
-            </label>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <span className="w-40 font-semibold">Nama Unit Pengelola *</span>
+            <span className="hidden sm:inline font-semibold">:</span>
             <input
               type="text"
               value={generalData.nama_unit}
-              onChange={(e) => setGeneralData({ ...generalData, nama_unit: e.target.value })}
+              onChange={(e) => updateGeneral('nama_unit', e.target.value)}
               placeholder="Contoh: Unit Teknologi Informasi"
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className={underlineInput}
             />
           </div>
-
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1">
-              Wilayah Kedinasan *
-            </label>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <span className="w-40 font-semibold">Wilayah Kedinasan *</span>
+            <span className="hidden sm:inline font-semibold">:</span>
             <input
               type="text"
               value={generalData.wilayah}
-              onChange={(e) => setGeneralData({ ...generalData, wilayah: e.target.value })}
+              onChange={(e) => updateGeneral('wilayah', e.target.value)}
               placeholder="Contoh: Daop 6 Yogyakarta"
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className={underlineInput}
             />
           </div>
         </div>
-      </div>
 
-      {/* SECTION 2: IDENTITAS DUA PIHAK (PENYERAH & PENERIMA) */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="w-6 h-6 rounded-md bg-[#0a192f] text-white flex items-center justify-center text-xs font-bold shadow-xs">
-              2
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Identitas Dua Pihak</h2>
-              <p className="text-xs text-slate-500">
-                Pihak yang menyerahkan dan pihak penerima yang bertanggung jawab langsung atas barang.
-              </p>
+        {/* 3. PIHAK I (PENYERAH) */}
+        <div className="my-4 text-xs text-black space-y-2.5 bg-white">
+          <div className="font-bold">Yang bertanda tangan di bawah ini (Pihak I / Penyerah):</div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <span className="sm:col-span-2 font-semibold">Nama &amp; NIPP</span>
+            <div className="sm:col-span-10 flex flex-wrap items-center gap-2">
+              <span>:</span>
+              <input
+                type="text"
+                value={penyerah.nama}
+                onChange={(e) => updatePenyerah('nama', e.target.value)}
+                placeholder="Nama Penyerah"
+                className="w-48 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
+              />
+              <span>—</span>
+              <input
+                type="text"
+                value={penyerah.nipp}
+                onChange={(e) => updatePenyerah('nipp', e.target.value)}
+                placeholder="NIPP"
+                className="w-36 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-mono text-slate-700"
+              />
+              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                <Lock className="w-2.5 h-2.5" /> Terverifikasi SSO
+              </span>
             </div>
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#f05a22] bg-orange-50 px-2.5 py-1 rounded-full border border-orange-200">
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>LANGSUNG ANTAR PIHAK</span>
+
+            <span className="sm:col-span-2 font-semibold">Jabatan</span>
+            <div className="sm:col-span-10 flex items-center gap-2">
+              <span>:</span>
+              <input
+                type="text"
+                value={penyerah.jabatan}
+                onChange={(e) => updatePenyerah('jabatan', e.target.value)}
+                className="flex-1 max-w-md px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
+              />
+            </div>
+
+            <span className="sm:col-span-2 font-semibold">Tempat Kedudukan</span>
+            <div className="sm:col-span-10 flex items-center gap-2">
+              <span>:</span>
+              <input
+                type="text"
+                value={penyerah.tempat_kedudukan}
+                onChange={(e) => updatePenyerah('tempat_kedudukan', e.target.value)}
+                className="flex-1 max-w-md px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
+              />
+            </div>
+
+            <span className="sm:col-span-2 font-semibold">Personal Area</span>
+            <div className="sm:col-span-10 flex items-center gap-2">
+              <span>:</span>
+              <input
+                type="text"
+                value={penyerah.personal_area}
+                onChange={(e) => updatePenyerah('personal_area', e.target.value)}
+                className="flex-1 max-w-xs px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-mono font-medium"
+              />
+            </div>
           </div>
         </div>
 
-        {/* Two Cards Container */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* PIHAK I: PENYERAH */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col justify-between">
-            <div>
-              <div className="bg-[#0a192f] text-white p-3.5 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-white">
-                    <Building2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold tracking-tight">Pihak I — Pihak Penyerah</h3>
-                    <p className="text-[10px] text-slate-300">Pengelola / Pemegang Barang</p>
-                  </div>
-                </div>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-white/15 text-white">
-                  PENYERAH
-                </span>
-              </div>
-
-              <div className="p-4 space-y-3.5 text-xs">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">Nama Lengkap Penyerah *</label>
-                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                      <Lock className="w-2.5 h-2.5" /> Terverifikasi SSO
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    value={penyerah.nama}
-                    onChange={(e) => setPenyerah({ ...penyerah, nama: e.target.value })}
-                    placeholder="Budi Santoso"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">NIPP *</label>
-                    <input
-                      type="text"
-                      value={penyerah.nipp}
-                      onChange={(e) => setPenyerah({ ...penyerah, nipp: e.target.value })}
-                      placeholder="P001"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Jabatan *</label>
-                    <input
-                      type="text"
-                      value={penyerah.jabatan}
-                      onChange={(e) => setPenyerah({ ...penyerah, jabatan: e.target.value })}
-                      placeholder="Manager"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Tempat Kedudukan *</label>
-                    <input
-                      type="text"
-                      value={penyerah.tempat_kedudukan}
-                      onChange={(e) => setPenyerah({ ...penyerah, tempat_kedudukan: e.target.value })}
-                      placeholder="Yogyakarta"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Personal Area *</label>
-                    <input
-                      type="text"
-                      value={penyerah.personal_area}
-                      onChange={(e) => setPenyerah({ ...penyerah, personal_area: e.target.value })}
-                      placeholder="PA01"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-mono font-semibold focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-slate-50/80 border-t border-slate-100 px-4 py-2.5 flex items-center justify-between text-[11px] text-slate-500">
-              <span className="font-medium text-slate-600">Pihak I Pembuat BAST</span>
-              <span className="font-semibold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded shadow-2xs font-mono">
-                {penyerah.personal_area}
-              </span>
-            </div>
+        {/* 4. PIHAK II (PENERIMA) */}
+        <div className="mt-5 text-xs text-black">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="font-bold">Kepada (Pihak II / Penerima):</div>
+            <button
+              type="button"
+              onClick={() => setIsSearchNippModalOpen(true)}
+              className="px-3 py-1.5 border border-slate-400 bg-blue-50 text-[#0b2046] hover:bg-blue-100 font-bold text-xs rounded shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-[#f05a22]" /> Cari berdasarkan NIPP
+            </button>
           </div>
 
-          {/* PIHAK II: PENERIMA */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col justify-between">
-            <div>
-              <div className="bg-[#f05a22] text-white p-3.5 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center text-white">
-                    <UserCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold tracking-tight">Pihak II — Pihak Penerima</h3>
-                    <p className="text-[10px] text-white/90">Penanggung Jawab Langsung Barang</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsSearchNippModalOpen(true)}
-                    className="inline-flex items-center gap-1 bg-white hover:bg-slate-100 text-[#f05a22] text-[11px] px-2.5 py-1 rounded-md font-bold transition-all shadow-xs active:scale-95"
-                  >
-                    <Search className="w-3 h-3 stroke-[2.5]" />
-                    Cari berdasarkan NIPP
-                  </button>
-                  <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-white/20 text-white">
-                    PENERIMA
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-4 space-y-3.5 text-xs">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">Nama Lengkap Penerima *</label>
-                    <span className="text-[10px] text-slate-400">Pilih dari NIPP atau ketik langsung</span>
-                  </div>
-                  <input
-                    type="text"
-                    value={penerima.nama}
-                    onChange={(e) => setPenerima({ ...penerima, nama: e.target.value })}
-                    placeholder=""
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-semibold focus:ring-1 focus:ring-[#f05a22] focus:outline-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">NIPP Penerima *</label>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] table-fixed border-collapse border border-black text-xs">
+              <tbody>
+                <tr className="bg-slate-200 text-center font-bold text-black">
+                  <td className="border border-black p-2">NAMA LENGKAP PENERIMA *</td>
+                  <td className="border border-black p-2">NIPP *</td>
+                  <td className="border border-black p-2">JABATAN *</td>
+                </tr>
+                <tr className="align-top">
+                  <td className="border border-black p-2">
+                    <input
+                      type="text"
+                      value={penerima.nama}
+                      onChange={(e) => updatePenerima('nama', e.target.value)}
+                      placeholder="Nama lengkap penerima"
+                      className={`${boxInput} font-semibold`}
+                    />
+                    <p className="mt-1 text-[10px] text-slate-500">Pilih dari NIPP atau ketik langsung</p>
+                  </td>
+                  <td className="border border-black p-2">
                     <input
                       type="text"
                       list="penerima-nipp-suggestions"
                       value={penerima.nipp}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const found = allPegawai.find(
-                          (p) => p.nipp && p.nipp.toLowerCase() === val.trim().toLowerCase()
-                        );
-                        if (found) {
-                          setPenerima({
-                            nama: found.nama,
-                            nipp: found.nipp,
-                            jabatan: found.jabatan,
-                            tempat_kedudukan: found.tempat_kedudukan,
-                            personal_area: found.personal_area || 'PA02',
-                          });
-                          if (found.id) setPenyerahUserId(Number(found.id));
-                        } else {
-                          setPenerima({ ...penerima, nipp: val });
-                        }
-                      }}
-                      placeholder="Ketik NIPP (misal: P002)..."
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-mono font-bold focus:ring-1 focus:ring-[#f05a22] focus:outline-none"
+                      onChange={(e) => handleNippChange(e.target.value)}
+                      placeholder="Ketik NIPP..."
+                      className={`${boxInput} font-mono font-bold`}
                     />
                     <datalist id="penerima-nipp-suggestions">
-                      {allPegawai.map((p) => (
+                      {allPegawai.slice(0, 200).map((p) => (
                         <option key={p.id || p.nipp} value={p.nipp}>
                           {p.nama} - {p.jabatan}
                         </option>
                       ))}
                     </datalist>
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Jabatan Penerima *</label>
+                  </td>
+                  <td className="border border-black p-2">
                     <input
                       type="text"
                       value={penerima.jabatan}
-                      onChange={(e) => setPenerima({ ...penerima, jabatan: e.target.value })}
-                      placeholder="Staff"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:ring-1 focus:ring-[#f05a22] focus:outline-none"
+                      onChange={(e) => updatePenerima('jabatan', e.target.value)}
+                      placeholder="Jabatan penerima"
+                      className={boxInput}
                     />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Tempat Kedudukan *</label>
+                  </td>
+                </tr>
+                <tr className="bg-slate-200 text-center font-bold text-black">
+                  <td colSpan={2} className="border border-black p-2">TEMPAT KEDUDUKAN *</td>
+                  <td className="border border-black p-2">PERSONAL AREA *</td>
+                </tr>
+                <tr className="align-top">
+                  <td colSpan={2} className="border border-black p-2">
                     <input
                       type="text"
                       value={penerima.tempat_kedudukan}
-                      onChange={(e) => setPenerima({ ...penerima, tempat_kedudukan: e.target.value })}
-                      placeholder="Yogyakarta"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:ring-1 focus:ring-[#f05a22] focus:outline-none"
+                      onChange={(e) => updatePenerima('tempat_kedudukan', e.target.value)}
+                      placeholder="Misal: Daop 6 Yogyakarta"
+                      className={boxInput}
                     />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Personal Area *</label>
+                  </td>
+                  <td className="border border-black p-2">
                     <input
                       type="text"
                       value={penerima.personal_area}
-                      onChange={(e) => setPenerima({ ...penerima, personal_area: e.target.value })}
-                      placeholder="PA02"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-mono font-semibold focus:ring-1 focus:ring-[#f05a22] focus:outline-none"
+                      onChange={(e) => updatePenerima('personal_area', e.target.value)}
+                      placeholder="Misal: PA02"
+                      className={`${boxInput} font-mono`}
                     />
-                  </div>
-                </div>
-
-                              </div>
-            </div>
-
-            {penyerahUserId ? (
-              <div className="bg-emerald-50/80 border-t border-emerald-100 px-4 py-2.5 flex items-center justify-between text-[11px] text-emerald-800">
-                <span className="font-medium flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-                  Penerima Terhubung Otomatis: <strong>{penerima.nama || 'Pegawai'}</strong> (NIPP: {penerima.nipp})
-                </span>
-                <span className="font-semibold text-emerald-700 bg-white border border-emerald-200 px-2 py-0.5 rounded shadow-2xs font-mono text-[10px]">
-                  User ID: #{penyerahUserId}
-                </span>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION 3: DAFTAR BARANG YANG DISERAHKAN (items) */}
-      <div className="space-y-3 pt-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-6 h-6 rounded-md bg-[#0a192f] text-white flex items-center justify-center text-xs font-bold shadow-xs">
-              3
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-900">
-                  Daftar Barang (items)
-                </h2>
-                <span className="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-full">
-                  {items.length} Item
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Nama barang, brand/series, no_inventaris, serial_number, dan keterangan kondisi fisik.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleAddManualAsset}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors shadow-2xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Baris Barang
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenSapModal}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0a192f] hover:bg-[#122b52] text-white text-xs font-semibold transition-colors shadow-xs"
-            >
-              <Database className="w-3.5 h-3.5 text-sky-400" />
-              Pilih dari Inventaris SAP
-            </button>
-          </div>
-        </div>
-
-        {/* Table of Items */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] font-bold border-b border-slate-200">
-                  <th className="py-3 px-4 w-12 text-center">NO</th>
-                  <th className="py-3 px-4 min-w-[200px]">NAMA BARANG</th>
-                  <th className="py-3 px-4 min-w-[180px]">BRAND / SERIES</th>
-                  <th className="py-3 px-4 min-w-[150px]">NO. INVENTARIS</th>
-                  <th className="py-3 px-4 min-w-[140px]">SERIAL NUMBER</th>
-                  <th className="py-3 px-4 min-w-[200px]">KETERANGAN</th>
-                  <th className="py-3 px-4 w-20 text-center">AKSI</th>
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {items.map((item, idx) => (
-                  <tr key={item.id || idx} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-4 text-center font-bold text-slate-400">
-                      {String(idx + 1).padStart(2, '0')}
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0 text-blue-600">
-                          <Laptop className="w-4 h-4" />
-                        </div>
-                        <div className="font-bold text-slate-900 leading-snug">
-                          {item.nama_barang || 'Barang Baru'}
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-slate-700">{item.brand_series || '-'}</div>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center font-mono font-bold text-[11px] text-[#f05a22] bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">
-                        #{item.no_inventaris}
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <span className="font-mono text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px] font-medium border border-slate-200">
-                        {item.serial_number || '-'}
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <div className="text-slate-600 font-medium">
-                        {item.keterangan || '-'}
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingItem({ ...item });
-                            setIsEditModalOpen(true);
-                          }}
-                          title="Edit Rincian"
-                          className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteItem(item.id)}
-                          title="Hapus Baris"
-                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
               </tbody>
             </table>
           </div>
-        </div>
-      </div>
 
-      {/* SECTION 4: CATATAN TAMBAHAN (note) */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="w-6 h-6 rounded-md bg-[#0a192f] text-white flex items-center justify-center text-xs font-bold shadow-xs">
-            4
+          {penyerahUserId ? (
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-200 rounded px-3 py-1.5">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                Penandatangan kedua terhubung otomatis: <strong>{penerima.nama || 'Pegawai'}</strong>
+                {penerima.nipp ? ` (NIPP: ${penerima.nipp})` : ''}
+              </span>
+              <span className="font-mono text-[10px] font-semibold bg-white border border-emerald-200 px-2 py-0.5 rounded">
+                User ID: #{penyerahUserId}
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="pt-4 font-medium italic text-black font-serif text-xs">
+          dengan ini menyerahkan barang sebagai berikut:
+        </div>
+
+        {/* 5. TABEL BARANG */}
+        <div className="overflow-x-auto my-2">
+          <table className="w-full text-left text-xs border-collapse border border-black">
+            <thead className="bg-slate-200 text-black font-bold border-b border-black text-center text-xs">
+              <tr>
+                <th className="w-10 border border-black p-2 align-middle">NO</th>
+                <th className="border border-black p-2 align-middle min-w-[180px]">
+                  <div>NAMA BARANG</div>
+                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(nama barang yang diserahkan)</div>
+                </th>
+                <th className="border border-black p-2 align-middle min-w-[150px]">
+                  <div>BRAND / SERIES</div>
+                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(merk dan tipe)</div>
+                </th>
+                <th className="w-40 border border-black p-2 align-middle">
+                  <div>NO. INVENTARIS</div>
+                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(nomor ID aset)</div>
+                </th>
+                <th className="w-40 border border-black p-2 align-middle">
+                  <div>SERIAL NUMBER</div>
+                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(nomor seri perangkat)</div>
+                </th>
+                <th className="border border-black p-2 align-middle min-w-[160px]">
+                  <div>KETERANGAN</div>
+                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(kondisi fisik barang)</div>
+                </th>
+                <th className="w-14 border border-black p-2 align-middle text-center">AKSI</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => (
+                <tr key={item.id} className="hover:bg-slate-50/70">
+                  <td className="border border-black p-2 text-center font-bold text-black align-middle">{idx + 1}</td>
+                  <td className="border border-black p-2 align-middle">
+                    <input
+                      type="text"
+                      value={item.nama_barang}
+                      onChange={(e) => handleItemChange(item.id, 'nama_barang', e.target.value)}
+                      placeholder="Contoh: Laptop Dell"
+                      className={`${boxInput} font-semibold`}
+                    />
+                  </td>
+                  <td className="border border-black p-2 align-middle">
+                    <input
+                      type="text"
+                      value={item.brand_series}
+                      onChange={(e) => handleItemChange(item.id, 'brand_series', e.target.value)}
+                      placeholder="Contoh: Latitude 5440"
+                      className={boxInput}
+                    />
+                  </td>
+                  <td className="border border-black p-2 align-middle">
+                    <input
+                      type="text"
+                      value={item.no_inventaris}
+                      onChange={(e) => handleItemChange(item.id, 'no_inventaris', e.target.value)}
+                      placeholder="INV-001"
+                      className={`${boxInput} font-mono font-bold`}
+                    />
+                  </td>
+                  <td className="border border-black p-2 align-middle">
+                    <input
+                      type="text"
+                      value={item.serial_number}
+                      onChange={(e) => handleItemChange(item.id, 'serial_number', e.target.value)}
+                      placeholder="SN-001"
+                      className={`${boxInput} font-mono`}
+                    />
+                  </td>
+                  <td className="border border-black p-2 align-middle">
+                    <input
+                      type="text"
+                      value={item.keterangan}
+                      onChange={(e) => handleItemChange(item.id, 'keterangan', e.target.value)}
+                      placeholder="Kondisi baik"
+                      className={boxInput}
+                    />
+                  </td>
+                  <td className="border border-black p-2 text-center align-middle">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteItem(item.id)}
+                      aria-label="Hapus baris"
+                      title="Hapus baris"
+                      className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4 mx-auto" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-wrap justify-end items-center gap-2 mt-2">
+          <span className="mr-auto text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-full">
+            {items.length} Item
           </span>
-          <h2 className="text-sm font-bold text-slate-900">Catatan Dokumen (`note`)</h2>
+          <button
+            type="button"
+            onClick={handleOpenSapModal}
+            className="px-3 py-1.5 border border-slate-400 bg-blue-50 text-[#0b2046] hover:bg-blue-100 font-bold text-xs rounded shadow-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5 text-[#f05a22]" /> Pilih dari Inventaris SAP
+          </button>
+          <button
+            type="button"
+            onClick={handleAddItem}
+            className="px-4 py-1.5 bg-[#f05a22] hover:bg-[#d94a18] text-white font-bold text-xs rounded shadow-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Tambah Baris
+          </button>
         </div>
 
-        <div className="text-xs">
-          <label className="font-semibold text-slate-700 block mb-1">
-            Catatan Tambahan (Maksimal 1000 Karakter)
-          </label>
-          <input
-            type="text"
-            value={note}
-            maxLength={1000}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Contoh: Mohon ditandatangani pihak penyerah"
-            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-medium focus:ring-1 focus:ring-blue-500 focus:outline-none"
-          />
-          <p className="text-[10px] text-slate-400 mt-1">
-            Catatan pesan pengantar untuk pihak penandatangan kedua.
-          </p>
+        <div className="my-2 mt-4 text-xs italic text-slate-500 font-serif">-- End of File --</div>
+        <div className="my-2 text-xs italic text-black font-serif">
+          Demikian berita acara serah terima ini dibuat dengan sebenarnya.
+        </div>
+
+        {/* 6. CATATAN & PENGESAHAN */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 my-6 pt-2">
+          <div className="md:col-span-5 border border-black p-3.5 text-xs flex flex-col bg-white">
+            <div className="font-bold text-black mb-1">Catatan :</div>
+            <textarea
+              rows={5}
+              value={note}
+              maxLength={1000}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Contoh: Mohon ditandatangani pihak penerima"
+              className="w-full flex-1 p-2 bg-slate-50/50 border border-slate-200 rounded text-xs text-black focus:outline-none focus:border-black resize-none"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              Pesan pengantar untuk pihak penandatangan kedua (maks. 1000 karakter).
+            </p>
+          </div>
+
+          <div className="md:col-span-7 flex flex-col text-xs text-black bg-white">
+            <div className="flex items-center justify-end gap-1 font-medium text-xs mb-2">
+              <span>{generalData.tempat_serah_terima || '...'},</span>
+              <span>
+                {generalData.tanggal_serah_terima
+                  ? new Date(generalData.tanggal_serah_terima).toLocaleDateString('id-ID', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })
+                  : '...'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-center">
+              <div className="flex flex-col justify-between p-2 bg-slate-50/60 border border-slate-300 rounded">
+                <div>
+                  <div className="font-bold text-[11px] text-black">Yang Menyerahkan,</div>
+                  <div className="text-[10px] text-slate-600">(Pihak I)</div>
+                </div>
+                <div className="my-5 text-[10px] text-slate-400">
+                  {hasServerSignature && serverSignatureUrl ? (
+                    <img src={serverSignatureUrl} alt="Tanda tangan tersimpan" className="h-12 mx-auto object-contain" />
+                  ) : (
+                    '( ___________________ )'
+                  )}
+                  <div className="mt-1 italic">Dibubuhkan saat “Sahkan &amp; Tanda Tangani”</div>
+                </div>
+                <div className="text-[10px] leading-tight">
+                  <div className="font-bold text-black truncate">{penyerah.nama || 'Nama Penyerah'}</div>
+                  <div className="text-slate-600 truncate">{penyerah.jabatan || '-'}</div>
+                  <div className="text-slate-500 font-mono">NIPP: {penyerah.nipp || '-'}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-col justify-between p-2 bg-slate-50/60 border border-slate-300 rounded">
+                <div>
+                  <div className="font-bold text-[11px] text-black">Yang Menerima,</div>
+                  <div className="text-[10px] text-slate-600">(Pihak II)</div>
+                </div>
+                <div className="my-5 text-slate-400 text-xs">( ___________________ )</div>
+                <div className="text-[10px] leading-tight">
+                  <div className="font-bold text-black truncate">{penerima.nama || 'Nama Penerima'}</div>
+                  <div className="text-slate-600 truncate">{penerima.jabatan || '-'}</div>
+                  <div className="text-slate-500 font-mono">NIPP: {penerima.nipp || '-'}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 7. TOMBOL AKSI */}
+        <div className="flex flex-wrap justify-end items-center gap-3 mt-8 pt-4 border-t border-slate-200">
+          <button
+            type="button"
+            onClick={() => navigate(isEditMode ? `/bast-barang/${id}` : '/bast-barang')}
+            className="px-6 py-2 bg-[#e03131] hover:bg-[#c92a2a] text-white font-bold text-xs rounded-md shadow-xs transition-colors cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenPreviewPdf}
+            className="px-5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-md shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+          >
+            <FileText className="w-3.5 h-3.5 text-sky-600" /> Pratinjau
+          </button>
+          <button
+            type="button"
+            disabled={isSavingDraft || isSubmitting || isLockedNonDraft}
+            onClick={handleSaveDraft}
+            className="px-5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-md shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isSavingDraft ? 'Menyimpan...' : draftSavedAt ? 'Draf Tersimpan' : 'Simpan Draf'}
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting || isSavingDraft || isLockedNonDraft}
+            onClick={handleOpenSignatureModal}
+            className="px-6 py-2 bg-[#2b8a3e] hover:bg-[#237032] text-white font-bold text-xs rounded-md shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+          >
+            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PenTool className="w-4 h-4" />}
+            {isRevisionMode ? 'Perbarui & Tanda Tangani' : 'Sahkan & Tanda Tangani Langsung'}
+          </button>
         </div>
       </div>
 
-      {/* FOOTER ACTIONS BAR */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        {/* Draft saved banner */}
-        {draftSavedAt && (
-          <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 flex items-center gap-2 text-xs text-emerald-800 font-semibold animate-in fade-in">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
-              Draf berhasil disimpan pada{' '}
-              <strong>
-                {draftSavedAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-              </strong>
-              . Anda dapat melanjutkan pengeditan.
-            </span>
-          </div>
-        )}
-
-        <div className="p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
-            <Info className="w-4 h-4 text-blue-600" />
-            <span>Status setelah tanda tangan pembuat: <strong className="text-blue-700 font-bold">in_review</strong> (menunggu tanda tangan pihak kedua).</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => navigate(isEditMode ? `/bast-barang/${id}` : '/bast-barang')}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-            >
-              Batal
-            </button>
-
-            {/* ---- SAVE DRAFT BUTTON ---- */}
-            <button
-              type="button"
-              disabled={isSavingDraft || isSubmitting || isLockedNonDraft}
-              onClick={handleSaveDraft}
-              className="px-4 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-300 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs"
-            >
-              {isSavingDraft ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : draftSavedAt ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <Save className="w-3.5 h-3.5" />
-              )}
-              {isSavingDraft
-                ? 'Menyimpan Draf...'
-                : draftSavedAt
-                ? 'Draf Tersimpan'
-                : isEditMode
-                ? 'Simpan Draf'
-                : 'Simpan sebagai Draf'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenPreviewPdf}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0a192f] hover:bg-[#122b52] rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs"
-            >
-              <FileText className="w-3.5 h-3.5 text-sky-400" />
-              Pratinjau PDF
-            </button>
-
-            <button
-              type="button"
-              disabled={isSubmitting || isSavingDraft || isLockedNonDraft}
-              onClick={handleOpenSignatureModal}
-              className="px-5 py-2 text-xs font-bold text-white bg-[#f05a22] hover:bg-[#d94e18] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-all flex items-center gap-1.5 shadow-sm active:scale-98"
-            >
-              {isSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <PenTool className="w-4 h-4 stroke-[2.5]" />
-              )}
-              Sahkan & Tanda Tangani Langsung
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* --- MODAL 1: TANDA TANGAN LANGSUNG PEMBUAT (SIGNATURE MODAL) --- */}
-      {/* ========================================================================= */}
+      {/* ================= MODAL: TANDA TANGAN PEMBUAT ================= */}
       {isSignatureModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
           <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]">
-            <div className="bg-[#0a192f] text-white p-4 flex items-center justify-between">
+            <div className="bg-[#0b2046] text-white p-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#f05a22] flex items-center justify-center text-white">
+                <div className="w-8 h-8 rounded-lg bg-[#f05a22] flex items-center justify-center">
                   <PenTool className="w-4 h-4" />
                 </div>
                 <div>
@@ -1482,6 +1355,7 @@ export default function BastBarangFormPage({ user }) {
               <button
                 type="button"
                 onClick={() => setIsSignatureModalOpen(false)}
+                aria-label="Tutup"
                 className="text-slate-400 hover:text-white transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -1489,7 +1363,6 @@ export default function BastBarangFormPage({ user }) {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              {/* Summary Pill */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
                 <div className="flex justify-between items-center text-slate-500 font-medium">
                   <span>Tanggal Serah Terima:</span>
@@ -1513,64 +1386,53 @@ export default function BastBarangFormPage({ user }) {
                 </div>
               </div>
 
-              {/* PIN Tanda Tangan Pembuat (signature_pin) */}
               <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-amber-600" />
-                  <label className="font-bold text-slate-800 block">
-                    PIN Tanda Tangan Pembuat (`signature_pin`) *
+                  <label htmlFor="bast-barang-pin" className="font-bold text-slate-800 block">
+                    PIN Tanda Tangan Pembuat *
                   </label>
                 </div>
                 <input
+                  id="bast-barang-pin"
                   type="password"
+                  autoComplete="off"
                   value={signaturePin}
                   onChange={(e) => setSignaturePin(e.target.value)}
-                  placeholder="Masukkan PIN tanda tangan (contoh: 123456)"
-                  className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-slate-900 font-mono tracking-widest font-bold focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                  placeholder="Masukkan PIN tanda tangan"
+                  className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-slate-900 font-mono tracking-widest font-bold focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
                 <p className="text-[10px] text-amber-800 leading-tight">
-                  Wajib diisi saat <code>submit=true</code> untuk memvalidasi tanda tangan digital resmi pembuat BAST.
+                  Wajib diisi untuk memvalidasi tanda tangan digital resmi pembuat BAST.
                 </p>
               </div>
 
-              {/* Opsi Metode Tanda Tangan */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-800 block">
-                    Metode Tanda Tangan Digital Pembuat *
-                  </label>
+                  <label className="font-bold text-slate-800 block">Metode Tanda Tangan Digital Pembuat *</label>
                   <div className="flex gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10px] font-semibold">
                     <button
                       type="button"
-                      onClick={() => setSignatureMode('draw')}
-                      className={`px-2 py-0.5 rounded-md transition-all ${
-                        signatureMode === 'draw'
-                          ? 'bg-white text-slate-900 shadow-2xs font-bold'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
+                      onClick={() => switchSignatureMode('draw')}
+                      className={`px-2 py-0.5 rounded-md transition-all ${signatureMode === 'draw' ? 'bg-white text-slate-900 font-bold shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                        }`}
                     >
                       Goreskan Langsung
                     </button>
                     <button
                       type="button"
-                      onClick={() => setSignatureMode('upload')}
-                      className={`px-2 py-0.5 rounded-md transition-all ${
-                        signatureMode === 'upload'
-                          ? 'bg-white text-[#f05a22] shadow-2xs font-bold'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
+                      onClick={() => switchSignatureMode('upload')}
+                      className={`px-2 py-0.5 rounded-md transition-all ${signatureMode === 'upload' ? 'bg-white text-[#f05a22] font-bold shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                        }`}
                     >
                       Unggah File PNG
                     </button>
                     {hasServerSignature && (
                       <button
                         type="button"
-                        onClick={() => setSignatureMode('saved')}
-                        className={`px-2 py-0.5 rounded-md transition-all ${
-                          signatureMode === 'saved'
-                            ? 'bg-white text-emerald-700 shadow-2xs font-bold'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
+                        onClick={() => switchSignatureMode('saved')}
+                        className={`px-2 py-0.5 rounded-md transition-all ${signatureMode === 'saved' ? 'bg-white text-emerald-700 font-bold shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                          }`}
                       >
                         TTD Profil
                       </button>
@@ -1580,30 +1442,27 @@ export default function BastBarangFormPage({ user }) {
 
                 {signatureMode === 'draw' && (
                   <div>
-                    <div className="relative border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 hover:bg-white transition-colors overflow-hidden group">
+                    <div className="relative border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 hover:bg-white transition-colors">
                       <canvas
                         ref={canvasRef}
                         width={520}
                         height={160}
-                        onMouseDown={startDrawing}
-                        onMouseMove={draw}
-                        onMouseUp={stopDrawing}
-                        onMouseLeave={stopDrawing}
-                        onTouchStart={startDrawing}
-                        onTouchMove={draw}
-                        onTouchEnd={stopDrawing}
+                        onPointerDown={startDrawing}
+                        onPointerMove={draw}
+                        onPointerUp={stopDrawing}
+                        onPointerLeave={stopDrawing}
+                        onPointerCancel={stopDrawing}
                         className="w-full h-40 cursor-crosshair touch-none"
                       />
                       {!hasDrawnSignature && (
-                        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center text-slate-400 gap-1.5">
-                          <PenTool className="w-5 h-5 text-slate-300 group-hover:scale-110 transition-transform" />
+                        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center text-slate-400 gap-1">
+                          <PenTool className="w-5 h-5 text-slate-300" />
                           <span className="text-[11px] font-medium">
-                            Goreskan tanda tangan digital di area ini menggunakan mouse atau layar sentuh
+                            Goreskan tanda tangan di area ini menggunakan mouse atau layar sentuh
                           </span>
                         </div>
                       )}
                     </div>
-
                     <div className="flex justify-between items-center mt-1.5">
                       <span className="text-[10px] text-slate-400 font-medium">
                         {hasDrawnSignature ? '✓ Tanda tangan tergores & siap diunggah' : 'Wajib menggambar tanda tangan'}
@@ -1611,7 +1470,7 @@ export default function BastBarangFormPage({ user }) {
                       <button
                         type="button"
                         onClick={handleClearSignature}
-                        className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-800 font-semibold py-0.5 px-2 rounded hover:bg-rose-50 transition-colors"
+                        className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-800 font-semibold py-0.5 px-2 rounded hover:bg-rose-50"
                       >
                         <Eraser className="w-3 h-3" />
                         Hapus / Ulangi
@@ -1622,7 +1481,7 @@ export default function BastBarangFormPage({ user }) {
 
                 {signatureMode === 'upload' && (
                   <div className="space-y-2">
-                    <div className="relative border-2 border-dashed border-slate-300 hover:border-[#f05a22] rounded-xl bg-slate-50 hover:bg-white p-4 transition-colors flex flex-col items-center justify-center min-h-36 text-center">
+                    <div className="relative border-2 border-dashed border-slate-300 hover:border-[#f05a22] rounded-xl bg-slate-50 p-4 flex items-center justify-center min-h-32">
                       {signatureUploadPreview ? (
                         <div className="space-y-2 w-full">
                           <img
@@ -1651,7 +1510,7 @@ export default function BastBarangFormPage({ user }) {
                           <div className="w-10 h-10 rounded-full bg-orange-100 flex items-center justify-center text-[#f05a22]">
                             <Upload className="w-5 h-5" />
                           </div>
-                          <div>
+                          <div className="text-center">
                             <span className="text-xs font-bold text-[#f05a22] hover:underline">
                               Klik untuk pilih file Tanda Tangan PNG / JPG
                             </span>
@@ -1669,7 +1528,7 @@ export default function BastBarangFormPage({ user }) {
                       )}
                     </div>
                     <p className="text-[10px] text-slate-500">
-                      💡 <strong>Tips:</strong> Disarankan menggunakan file <strong>.PNG transparan</strong> agar tanda tangan menyatu rapi dan resmi pada lembar berita acara BAST.
+                      Tips: gunakan file <strong>.PNG transparan</strong> agar tanda tangan menyatu rapi pada dokumen.
                     </p>
                   </div>
                 )}
@@ -1678,11 +1537,7 @@ export default function BastBarangFormPage({ user }) {
                   <div className="border border-slate-200 rounded-xl p-4 bg-slate-50 flex flex-col items-center justify-center min-h-36">
                     {serverSignatureUrl ? (
                       <div className="text-center space-y-2">
-                        <img
-                          src={serverSignatureUrl}
-                          alt="Tanda Tangan Tersimpan"
-                          className="h-24 max-w-full object-contain mx-auto"
-                        />
+                        <img src={serverSignatureUrl} alt="Tanda Tangan Tersimpan" className="h-24 max-w-full object-contain mx-auto" />
                         <p className="text-[11px] text-emerald-700 font-semibold">
                           ✓ Menggunakan Tanda Tangan Resmi Profil Pegawai
                         </p>
@@ -1694,8 +1549,7 @@ export default function BastBarangFormPage({ user }) {
                 )}
               </div>
 
-              {/* Agreement Checkbox */}
-              <label className="flex items-start gap-2.5 pt-1 cursor-pointer select-none">
+              <label className="flex items-start gap-2.5 pt-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isAgreementChecked}
@@ -1703,11 +1557,10 @@ export default function BastBarangFormPage({ user }) {
                   className="mt-0.5 rounded text-[#f05a22] focus:ring-0"
                 />
                 <span className="text-[11px] text-slate-600 leading-snug">
-                  Saya menyatakan dengan sesungguhnya bahwa Berita Acara Serah Terima Barang ini telah dibuat dengan benar, dan saya menandatangani serta mengirimkan dokumen ini langsung ke pihak penandatangan kedua.
+                  Saya menyatakan dengan sesungguhnya bahwa Berita Acara Serah Terima Barang ini telah dibuat dengan benar, dan saya menandatanganinya secara digital dengan kesadaran penuh.
                 </span>
               </label>
 
-              {/* Error Message inside modal */}
               {signatureError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-xs font-semibold flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1724,18 +1577,13 @@ export default function BastBarangFormPage({ user }) {
               >
                 Batal
               </button>
-
               <button
                 type="button"
-                disabled={isSubmitting || (signatureMode === 'draw' && !hasDrawnSignature) || !signaturePin}
-                onClick={() => handleSubmitDocument(true)}
-                className="px-5 py-2 text-xs font-bold text-white bg-[#f05a22] hover:bg-[#d94e18] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-all flex items-center gap-2 shadow-sm"
+                disabled={isSubmitting || !signaturePin || !isAgreementChecked || (signatureMode === 'draw' && !hasDrawnSignature)}
+                onClick={handleSubmitDocument}
+                className="px-5 py-2 text-xs font-bold text-white bg-[#2b8a3e] hover:bg-[#237032] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1.5"
               >
-                {isSubmitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
+                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 Tanda Tangani & Kirim ke Pihak Kedua
               </button>
             </div>
@@ -1743,13 +1591,11 @@ export default function BastBarangFormPage({ user }) {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* --- MODAL 2: CARI BERDASARKAN NIPP (NIPP SELECTION MODAL) --- */}
-      {/* ========================================================================= */}
+      {/* ================= MODAL: CARI NIPP ================= */}
       {isSearchNippModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
-            <div className="bg-[#0a192f] text-white p-4 flex items-center justify-between">
+            <div className="bg-[#0b2046] text-white p-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Search className="w-5 h-5 text-[#f05a22]" />
                 <div>
@@ -1760,12 +1606,12 @@ export default function BastBarangFormPage({ user }) {
               <button
                 type="button"
                 onClick={() => setIsSearchNippModalOpen(false)}
+                aria-label="Tutup"
                 className="text-slate-400 hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-
             <div className="p-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2">
               <Search className="w-4 h-4 text-slate-400" />
               <input
@@ -1773,11 +1619,10 @@ export default function BastBarangFormPage({ user }) {
                 autoFocus
                 value={nippSearchQuery}
                 onChange={(e) => setNippSearchQuery(e.target.value)}
-                placeholder="Ketik NIPP (contoh: P002) atau nama pegawai..."
+                placeholder="Ketik NIPP atau nama pegawai..."
                 className="w-full text-xs px-2 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#f05a22]"
               />
             </div>
-
             <div className="p-3 max-h-80 overflow-y-auto space-y-1.5">
               {allPegawai
                 .filter((p) => {
@@ -1789,6 +1634,7 @@ export default function BastBarangFormPage({ user }) {
                     (p.jabatan || '').toLowerCase().includes(q)
                   );
                 })
+                .slice(0, 100)
                 .map((p) => (
                   <div
                     key={p.nipp}
@@ -1796,9 +1642,7 @@ export default function BastBarangFormPage({ user }) {
                     className="p-3 rounded-lg border border-slate-200/80 hover:border-orange-300 hover:bg-orange-50/50 cursor-pointer flex items-center justify-between transition-colors group"
                   >
                     <div>
-                      <div className="text-xs font-bold text-slate-900 group-hover:text-[#f05a22]">
-                        {p.nama}
-                      </div>
+                      <div className="text-xs font-bold text-slate-900 group-hover:text-[#f05a22]">{p.nama}</div>
                       <div className="text-[11px] text-slate-500 font-medium mt-0.5">
                         NIPP: <span className="font-mono font-bold text-slate-700">{p.nipp}</span> • {p.jabatan}
                       </div>
@@ -1806,7 +1650,7 @@ export default function BastBarangFormPage({ user }) {
                         {p.tempat_kedudukan} • User ID: #{p.id || 25}
                       </div>
                     </div>
-                    <span className="text-[11px] bg-orange-100 group-hover:bg-[#f05a22] text-[#f05a22] group-hover:text-white font-bold px-2.5 py-1 rounded-md transition-colors shadow-2xs">
+                    <span className="text-[11px] bg-orange-100 group-hover:bg-[#f05a22] text-[#f05a22] group-hover:text-white font-bold px-2.5 py-1 rounded-md transition-colors">
                       Pilih
                     </span>
                   </div>
@@ -1816,110 +1660,11 @@ export default function BastBarangFormPage({ user }) {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* --- MODAL 3: TAMBAH / EDIT BARIS BARANG MANUAL --- */}
-      {/* ========================================================================= */}
-      {isEditModalOpen && editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
-            <div className="bg-[#0a192f] text-white p-4 flex items-center justify-between">
-              <h3 className="font-bold text-sm">
-                {items.some((i) => i.id === editingItem.id) ? 'Edit Rincian Barang' : 'Tambah Baris Barang'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsEditModalOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-3.5 text-xs max-h-[75vh] overflow-y-auto">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Nama Barang *</label>
-                <input
-                  type="text"
-                  value={editingItem.nama_barang}
-                  onChange={(e) => setEditingItem({ ...editingItem, nama_barang: e.target.value })}
-                  placeholder="Contoh: Laptop Dell"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Brand / Series</label>
-                <input
-                  type="text"
-                  value={editingItem.brand_series || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, brand_series: e.target.value })}
-                  placeholder="Contoh: Latitude 5440"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Nomor Inventaris *</label>
-                  <input
-                    type="text"
-                    value={editingItem.no_inventaris}
-                    onChange={(e) => setEditingItem({ ...editingItem, no_inventaris: e.target.value })}
-                    placeholder="Contoh: INV-001"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono font-bold text-[#f05a22]"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Serial Number (SN)</label>
-                  <input
-                    type="text"
-                    value={editingItem.serial_number || ''}
-                    onChange={(e) => setEditingItem({ ...editingItem, serial_number: e.target.value })}
-                    placeholder="Contoh: SN-001"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Keterangan Barang</label>
-                <input
-                  type="text"
-                  value={editingItem.keterangan || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, keterangan: e.target.value })}
-                  placeholder="Contoh: Kondisi baik"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-slate-900"
-                />
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditModalOpen(false)}
-                className="px-3.5 py-1.5 text-xs text-slate-600 hover:text-slate-800"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSaveEditedItem(editingItem)}
-                className="px-4 py-1.5 text-xs font-semibold bg-[#0a192f] hover:bg-[#122b52] text-white rounded-lg"
-              >
-                Simpan Barang
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* --- MODAL 4: PILIH DARI MASTER INVENTARIS SAP --- */}
-      {/* ========================================================================= */}
+      {/* ================= MODAL: INVENTARIS SAP ================= */}
       {isSapModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[85vh]">
-            <div className="bg-[#0a192f] text-white p-4 flex items-center justify-between">
+            <div className="bg-[#0b2046] text-white p-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Database className="w-5 h-5 text-sky-400" />
                 <div>
@@ -1930,21 +1675,25 @@ export default function BastBarangFormPage({ user }) {
               <button
                 type="button"
                 onClick={() => setIsSapModalOpen(false)}
+                aria-label="Tutup"
                 className="text-slate-400 hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
-              <Search className="w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                value={sapSearchTerm}
-                onChange={(e) => setSapSearchTerm(e.target.value)}
-                placeholder="Cari nomor inventaris atau nama perangkat..."
-                className="w-full text-xs bg-transparent focus:outline-none text-slate-800"
-              />
+            <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={sapSearchTerm}
+                  onChange={(e) => setSapSearchTerm(e.target.value)}
+                  placeholder="Cari nomor inventaris atau nama perangkat..."
+                  className="w-full text-xs bg-transparent focus:outline-none text-slate-800"
+                />
+              </div>
+              <MasterImportActions module="assets" label="Master Aset" compact onImported={() => handleOpenSapModal()} />
             </div>
 
             <div className="overflow-y-auto p-4 flex-1">
@@ -1956,45 +1705,76 @@ export default function BastBarangFormPage({ user }) {
               ) : (
                 <div className="space-y-2">
                   {sapAssets
+                    .map(normalizeMasterAsset)
                     .filter((a) => {
                       const q = sapSearchTerm.toLowerCase();
                       return (
                         !q ||
-                        (a.nama || a.nama_aset || '').toLowerCase().includes(q) ||
-                        (a.no_inventaris || '').toLowerCase().includes(q)
+                        a.ci_id.toLowerCase().includes(q) ||
+                        a.product_name.toLowerCase().includes(q) ||
+                        a.manufacturer.toLowerCase().includes(q) ||
+                        a.serial_number.toLowerCase().includes(q) ||
+                        a.tier_1.toLowerCase().includes(q) ||
+                        a.tier_2.toLowerCase().includes(q) ||
+                        a.tier_3.toLowerCase().includes(q) ||
+                        a.site.toLowerCase().includes(q)
                       );
                     })
                     .map((asset) => {
                       const isChecked = selectedSapIds.includes(asset.id);
+                      const isDestroyed = asset.is_destroyed;
+                      const badge = getStatusCiBadge(asset.status_ci, isDestroyed);
                       return (
                         <div
                           key={asset.id}
                           onClick={() => {
+                            if (isDestroyed) return;
                             setSelectedSapIds((prev) =>
-                              isChecked ? prev.filter((id) => id !== asset.id) : [...prev, asset.id]
+                              isChecked ? prev.filter((x) => x !== asset.id) : [...prev, asset.id]
                             );
                           }}
-                          className={`p-3 rounded-lg border cursor-pointer flex items-center justify-between transition-colors ${
-                            isChecked ? 'border-blue-500 bg-blue-50/60' : 'border-slate-200 hover:bg-slate-50'
-                          }`}
+                          className={`p-3 rounded-lg border flex items-center justify-between transition-colors ${isDestroyed
+                            ? 'opacity-50 bg-rose-50/30 border-rose-200 cursor-not-allowed'
+                            : isChecked
+                              ? 'border-blue-500 bg-blue-50/60 cursor-pointer'
+                              : 'border-slate-200 hover:bg-slate-50 cursor-pointer'
+                            }`}
                         >
                           <div className="flex items-center gap-3">
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              onChange={() => {}}
-                              className="rounded text-blue-600"
+                              disabled={isDestroyed}
+                              onChange={() => { }}
+                              className={`rounded text-blue-600 ${isDestroyed ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
                             />
                             <div>
-                              <div className="text-xs font-bold text-slate-900">{asset.nama || asset.nama_aset}</div>
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                Brand/Series: {asset.brand || 'Standar KAI'} • SN: {asset.serial_number || '-'}
+                              <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
+                                <span>{asset.product_name || '-'}</span>
+                                {asset.status_ci && (
+                                  <span className={`px-2 py-0.5 rounded text-[10px] border inline-flex items-center gap-1 ${badge.badgeClass}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
+                                    {badge.label}
+                                  </span>
+                                )}
                               </div>
+                              {isDestroyed ? (
+                                <div className="text-[10px] font-bold text-rose-600 mt-0.5">
+                                  Aset telah dimusnahkan (Destroyed) dan tidak dapat dipilih
+                                </div>
+                              ) : (
+                                <>
+                                  <div className="text-[11px] text-slate-500 mt-0.5">
+                                    Manufacturer: <span className="font-semibold text-slate-700">{asset.manufacturer || '-'}</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 mt-0.5">
+                                    {[asset.tier_1_display, asset.tier_2, asset.tier_3, asset.site].filter(Boolean).join(' • ')}
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
-                          <span className="font-mono text-xs font-bold text-[#f05a22]">
-                            #{asset.no_inventaris || asset.nomor_aset}
-                          </span>
+                          <span className="font-mono text-xs font-bold text-[#f05a22]">{asset.ci_id}</span>
                         </div>
                       );
                     })}
@@ -2003,9 +1783,7 @@ export default function BastBarangFormPage({ user }) {
             </div>
 
             <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-              <span className="text-xs text-slate-500 font-medium">
-                {selectedSapIds.length} item dipilih
-              </span>
+              <span className="text-xs text-slate-500 font-medium">{selectedSapIds.length} item dipilih</span>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -2018,7 +1796,7 @@ export default function BastBarangFormPage({ user }) {
                   type="button"
                   disabled={selectedSapIds.length === 0}
                   onClick={handleImportSelectedSap}
-                  className="px-4 py-1.5 text-xs font-semibold bg-[#f05a22] hover:bg-[#d94e18] disabled:opacity-50 text-white rounded-lg shadow-xs"
+                  className="px-4 py-1.5 text-xs font-semibold bg-[#f05a22] hover:bg-[#d94e18] disabled:opacity-50 text-white rounded-lg"
                 >
                   Tambahkan ke Formulir
                 </button>
@@ -2028,15 +1806,11 @@ export default function BastBarangFormPage({ user }) {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* --- MODAL 5: PRATINJAU FORMAT CETAK BAST (PDF A4) --- */}
-      {/* ========================================================================= */}
-      {/* MODAL 5: Pratinjau Dokumen Backend DomPDF */}
-      {/* ========================================================================= */}
+      {/* ================= MODAL: PRATINJAU PDF ================= */}
       {isPreviewPdfModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
           <div className="bg-white rounded-xl shadow-2xl max-w-5xl w-full overflow-hidden border border-slate-200 flex flex-col h-[90vh]">
-            <div className="bg-[#0a192f] text-white p-4 flex items-center justify-between">
+            <div className="bg-[#0b2046] text-white p-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-sky-400" />
                 <div>
@@ -2049,7 +1823,7 @@ export default function BastBarangFormPage({ user }) {
                   <a
                     href={previewPdfBlobUrl}
                     download={`BAST-HO01-${generalData.wilayah || 'Draft'}.pdf`}
-                    className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1 shadow-xs transition-colors"
+                    className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1 transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Unduh PDF
@@ -2058,6 +1832,7 @@ export default function BastBarangFormPage({ user }) {
                 <button
                   type="button"
                   onClick={handleClosePreviewPdf}
+                  aria-label="Tutup pratinjau"
                   className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
                 >
                   <X className="w-5 h-5" />

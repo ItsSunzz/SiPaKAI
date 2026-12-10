@@ -1,208 +1,266 @@
+
 import { useState } from 'react'
 import {
   LayoutDashboard,
+  FileText,
+  ClipboardList,
   Trash2,
-  FileCheck2,
+  Package,
+  UserRound,
+  User,
+  History,
+  BookUser,
   Settings,
   LogOut,
-  ChevronDown,
-  ChevronRight,
-  ShieldAlert,
+  BookOpen,
+  ClipboardCheck,
+  Menu,
+  X,
 } from 'lucide-react'
 
-export default function Sidebar({ activeMenu, onSelectMenu, currentRole }) {
-  const [openPemusnahan, setOpenPemusnahan] = useState(false)
-  const [openBast, setOpenBast] = useState(false)
+const PEMUSNAHAN_ITEMS = [
+  { id: 'dsp01', label: 'Permohonan Pemusnahan', icon: FileText },
+  { id: 'dsp02', label: 'Berita Acara Pemusnahan', icon: ClipboardList },
+  { id: 'dsp03', label: 'Penghapusan Aset TI', icon: Trash2 },
+]
 
-  return (
-    <aside className="w-64 bg-[#0a192f] text-slate-300 min-h-screen flex flex-col justify-between shrink-0 select-none border-r border-slate-800">
-      <div>
-        {/* Brand Header */}
-        <div className="p-5 flex items-center gap-3 border-b border-slate-800/80">
-          <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center p-1 shadow-sm">
-            <svg viewBox="0 0 100 60" className="w-8 h-8">
-              <path d="M10 45 L35 15 L50 15 L25 45 Z" fill="#003580" />
-              <path d="M35 45 L60 15 L75 15 L50 45 Z" fill="#EE7623" />
-              <path d="M60 45 L85 15 L95 15 L70 45 Z" fill="#003580" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="text-white text-base font-bold tracking-tight leading-none">
-              KAI TI ASET
-            </h1>
-            <p className="text-[11px] text-slate-400 font-medium mt-1">Sistem Sentral</p>
-          </div>
-        </div>
+const BAST_ITEMS = [
+  { id: 'ho01', label: 'BAST Barang (HO-01)', icon: Package },
+  { id: 'ho02', label: 'BAST User Aplikasi (HO-02)', icon: UserRound },
+]
 
-        {/* Navigation List */}
-        <div className="px-4 py-5">
-          <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider px-3 mb-2">
-            Menu Navigasi
-          </p>
+export default function Sidebar({
+  activeMenu,
+  onSelectMenu,
+  onLogout,
+  currentRole,
+}) {
+  const [isMobileOpen, setIsMobileOpen] = useState(false)
 
-          <nav className="space-y-1">
-            <button
-              type="button"
-              onClick={() => onSelectMenu('beranda')}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                activeMenu === 'beranda'
-                  ? 'bg-[#d9531e] text-white shadow-sm'
-                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-              }`}
-            >
-              <LayoutDashboard className="w-4 h-4" />
-              <span>Beranda</span>
-            </button>
+  const activeKey = activeMenu ?? ''
+  const isActive = (key) => activeKey === key
 
-            {/* Menu Pemusnahan & Penghapusan */}
-            <div>
-              <button
-                type="button"
-                onClick={() => setOpenPemusnahan(!openPemusnahan)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  activeMenu.startsWith('dsp')
-                    ? 'bg-[#f05a22] text-white shadow-xs'
-                    : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Trash2 className="w-4 h-4" />
-                  <span>Pemusnahan & Penghapusan</span>
-                </div>
-                {openPemusnahan || activeMenu.startsWith('dsp') ? (
-                  <ChevronDown className="w-4 h-4 text-white/80" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                )}
-              </button>
+  const handleSelect = (menu) => {
+    onSelectMenu(menu)
+    setIsMobileOpen(false)
+  }
 
-              {(openPemusnahan || activeMenu.startsWith('dsp')) && (
-                <div className="pl-6 pr-2 py-1.5 space-y-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onSelectMenu('dsp01')}
-                    className={`w-full flex items-center gap-2 text-left py-1.5 px-2.5 rounded-md transition-colors ${
-                      activeMenu === 'dsp01'
-                        ? 'text-white font-semibold bg-slate-800/80'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${activeMenu === 'dsp01' ? 'bg-[#f05a22]' : 'bg-slate-500'}`}></span>
-                    Permohonan Pemusnahan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectMenu('dsp02')}
-                    className={`w-full flex items-center gap-2 text-left py-1.5 px-2.5 rounded-md transition-colors ${
-                      activeMenu === 'dsp02'
-                        ? 'text-white font-semibold bg-slate-800/80'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${activeMenu === 'dsp02' ? 'bg-[#f05a22]' : 'bg-slate-500'}`}></span>
-                    Berita Acara Pemusnahan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectMenu('dsp03')}
-                    className={`w-full flex items-center gap-2 text-left py-1.5 px-2.5 rounded-md transition-colors ${
-                      activeMenu === 'dsp03'
-                        ? 'text-white font-semibold bg-slate-800/80'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${activeMenu === 'dsp03' ? 'bg-[#f05a22]' : 'bg-slate-500'}`}></span>
-                    Penghapusan Aset TI
-                  </button>
-                </div>
-              )}
-            </div>
+  const navBtn = (active) =>
+    [
+      'w-full flex items-center gap-3 py-2.5 pr-3 rounded-lg',
+      'text-sm font-medium text-left transition-all duration-150 group',
+      'border-l-[3px] pl-[9px]',
+      active
+        ? 'border-[#f05a22] bg-white/[0.08] text-white'
+        : 'border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white',
+    ].join(' ')
 
-            {/* Menu BAST */}
-            <div>
-              <button
-                type="button"
-                onClick={() => setOpenBast(!openBast)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  activeMenu.startsWith('ho') || activeMenu.includes('bast')
-                    ? 'bg-[#f05a22] text-white shadow-xs'
-                    : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <FileCheck2 className="w-4 h-4" />
-                  <span>Serah Terima (BAST)</span>
-                </div>
-                {openBast || activeMenu.startsWith('ho') || activeMenu.includes('bast') ? (
-                  <ChevronDown className="w-4 h-4 text-white/80" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                )}
-              </button>
+  const navIcon = (active) =>
+    `w-4 h-4 shrink-0 transition-colors ${active
+      ? 'text-[#f05a22]'
+      : 'text-slate-400 group-hover:text-slate-200'
+    }`
 
-              {(openBast || activeMenu.startsWith('ho') || activeMenu.includes('bast')) && (
-                <div className="pl-6 pr-2 py-1.5 space-y-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onSelectMenu('ho01')}
-                    className={`w-full flex items-center gap-2 text-left py-1.5 px-2.5 rounded-md transition-colors ${
-                      activeMenu === 'ho01' || activeMenu === 'bast-barang'
-                        ? 'text-white font-semibold bg-slate-800/80'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${activeMenu === 'ho01' || activeMenu === 'bast-barang' ? 'bg-[#f05a22]' : 'bg-slate-500'}`}></span>
-                    BAST Barang/Fisik
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectMenu('ho02')}
-                    className={`w-full flex items-center gap-2 text-left py-1.5 px-2.5 rounded-md transition-colors ${
-                      activeMenu === 'ho02'
-                        ? 'text-white font-semibold bg-slate-800/80'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${activeMenu === 'ho02' ? 'bg-[#f05a22]' : 'bg-slate-500'}`}></span>
-                    BAST User/Aplikasi
-                  </button>
-                </div>
-              )}
-            </div>
+  const sectionTitle =
+    'text-[10px] uppercase font-bold text-slate-500 tracking-widest px-3 mb-2'
 
-            {/* Pengaturan */}
-            <button
-              type="button"
-              onClick={() => onSelectMenu('pengaturan')}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                activeMenu === 'pengaturan'
-                  ? 'bg-slate-800 text-white'
-                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-              }`}
-            >
-              <Settings className="w-4 h-4" />
-              <span>Pengaturan</span>
-            </button>
-          </nav>
-        </div>
-      </div>
+  const Leaf = ({ id, label, icon: Icon }) => {
+    const active = isActive(id)
 
-      {/* Bottom Footer Section */}
-      <div className="p-4 border-t border-slate-800/80">
+    return (
+      <li>
         <button
           type="button"
-          onClick={() => alert('Sesi keluar. Silakan login kembali.')}
-          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-slate-400 hover:text-rose-400 hover:bg-slate-800/40 rounded-lg transition-colors"
+          onClick={() => handleSelect(id)}
+          aria-current={active ? 'page' : undefined}
+          className={navBtn(active)}
         >
-          <LogOut className="w-4 h-4" />
-          <span>Keluar Sistem</span>
+          <Icon className={navIcon(active)} />
+          <span className="flex-1">{label}</span>
         </button>
+      </li>
+    )
+  }
 
-        <div className="mt-4 pt-3 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-800/40">
-          <span>v2.4.0-daop</span>
-          <span>KAI TI © 2024</span>
+  return (
+    <>
+      {/* Mobile backdrop */}
+      <div
+        aria-hidden="true"
+        onClick={() => setIsMobileOpen(false)}
+        className={[
+          'fixed inset-0 bg-black/50 z-40 md:hidden',
+          'transition-opacity duration-300',
+          isMobileOpen
+            ? 'opacity-100 pointer-events-auto'
+            : 'opacity-0 pointer-events-none',
+        ].join(' ')}
+      />
+
+      {/* Mobile open button */}
+      <button
+        type="button"
+        aria-label="Buka navigasi"
+        onClick={() => setIsMobileOpen(true)}
+        className="fixed bottom-5 left-5 z-50 md:hidden w-11 h-11 rounded-full shadow-lg bg-[#f05a22] hover:bg-[#d94e1a] text-white flex items-center justify-center transition-colors duration-150"
+      >
+        <Menu className="w-5 h-5" />
+      </button>
+
+      {/* Sidebar */}
+      <aside
+        className={[
+          'fixed inset-y-0 left-0 z-50',
+          'md:sticky md:top-0 md:z-auto md:h-screen',
+          'w-64 shrink-0 flex flex-col',
+          'bg-[#0f2744] text-slate-300',
+          'border-r border-white/[0.06]',
+          'select-none',
+          'transition-transform duration-300 ease-in-out',
+          isMobileOpen
+            ? 'translate-x-0'
+            : '-translate-x-full md:translate-x-0',
+        ].join(' ')}
+      >
+        <div className="flex flex-col h-full overflow-y-auto">
+
+          {/* Brand Header */}
+          <div className="relative px-5 py-4 flex items-center gap-3.5 border-b border-white/[0.06] shrink-0">
+
+            <button
+              type="button"
+              aria-label="Tutup navigasi"
+              onClick={() => setIsMobileOpen(false)}
+              className="absolute top-3 right-3 md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            
+<div className="w-20 h-20 rounded-lg flex items-center justify-center p-1 shadow-sm shrink-0 overflow-hidden">
+  <img
+    src="/images/kai_logo.png"
+    alt="Logo KAI"
+    className="w-full h-full object-contain"
+  />
+</div>
+
+
+            <div className="min-w-0">
+              <h1 className="text-white text-lg font-bold tracking-tight leading-none">
+                SIPAKAI
+              </h1>
+              <p className="text-[11px] text-slate-400 font-medium mt-1 truncate">
+                Manajemen Aset TI
+              </p>
+            </div>
+          </div>
+
+          {/* Navigation */}
+          <nav
+            aria-label="Navigasi utama"
+            className="flex-1 px-3 py-5 flex flex-col gap-6 min-h-0"
+          >
+
+            {/* Menu Satpam */}
+            {currentRole === 'satpam' && (
+              <section>
+                <p className={sectionTitle}>Menu Utama</p>
+
+                <ul className="space-y-0.5">
+                  <Leaf id="beranda" label="Dashboard" icon={LayoutDashboard} />
+                  <Leaf id="buku-tamu" label="Buku Tamu" icon={BookOpen} />
+                  <Leaf id="checkout-tamu" label="Checkout Tamu" icon={ClipboardCheck} />
+                  <Leaf id="riwayat-kunjungan" label="Riwayat Kunjungan" icon={History} />
+                  <Leaf id="pengaturan" label="Pengaturan" icon={Settings} />
+                </ul>
+              </section>
+            )}
+
+            {/* Menu Pemusnahan */}
+            {currentRole !== 'satpam' && (
+              <section>
+                <p className={sectionTitle}>
+                  Pemusnahan & Penghapusan
+                </p>
+
+                <ul className="space-y-0.5">
+                  {PEMUSNAHAN_ITEMS.map((item) => (
+                    <Leaf
+                      key={item.id}
+                      id={item.id}
+                      label={item.label}
+                      icon={item.icon}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {/* Menu BAST */}
+            {currentRole !== 'satpam' && (
+              <section>
+                <p className={sectionTitle}>Serah Terima (BAST)</p>
+
+                <ul className="space-y-0.5">
+                  {BAST_ITEMS.map((item) => (
+                    <Leaf
+                      key={item.id}
+                      id={item.id}
+                      label={item.label}
+                      icon={item.icon}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {/* Menu Super Admin */}
+            {currentRole === 'super_admin' && (
+              <section>
+                <p className={sectionTitle}>Manajemen Sistem</p>
+
+                <ul className="space-y-0.5">
+                  <Leaf id="pengguna" label="Manajemen Pengguna" icon={User} />
+                  <Leaf id="laporan-buku-tamu" label="Laporan Buku Tamu" icon={BookUser} />
+                  <Leaf id="log-aktivitas" label="Log Aktivitas" icon={History} />
+                </ul>
+              </section>
+            )}
+
+            {/* Pengaturan */}
+            {currentRole !== 'satpam' && (
+              <section>
+                <p className={sectionTitle}>Utilitas</p>
+
+                <ul className="space-y-0.5">
+                  <Leaf id="pengaturan" label="Pengaturan" icon={Settings} />
+                </ul>
+              </section>
+            )}
+
+          </nav>
+
+          {/* Footer */}
+          <div className="px-4 py-3 border-t border-white/[0.06] shrink-0">
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-400 hover:text-rose-400 hover:bg-rose-500/[0.08] transition-all duration-150"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>Keluar Sistem</span>
+            </button>
+
+            <div className="mt-2.5 pt-2.5 flex items-center justify-between text-[10px] text-slate-600 border-t border-white/[0.04]">
+              <span>v2.4.0-daop</span>
+              <span>KAI TI © 2024</span>
+            </div>
+
+          </div>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </>
   )
 }
