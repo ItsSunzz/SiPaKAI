@@ -3,7 +3,7 @@ import NotificationDropdown from './NotificationDropdown'
 
 export default function TopNavbar({ currentRole, onLogout, user }) {
   return (
-    <header className="bg-white border-b border-slate-200 px-8 py-3.5 flex items-center justify-between sticky top-0 z-20">
+    <header className="bg-white border-b border-slate-200 px-8 py-3.5 flex items-center justify-between sticky top-0 z-30 shrink-0">
       {/* Title & Central Badge */}
       <div className="flex items-center gap-3">
         <div>
