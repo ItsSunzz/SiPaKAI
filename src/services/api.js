@@ -73,6 +73,26 @@ export const fallbackDocuments = [
   },
 ]
 
+export function extractDocumentsList(res) {
+  if (Array.isArray(res)) return res
+  if (Array.isArray(res?.data)) return res.data
+  if (Array.isArray(res?.data?.data)) return res.data.data
+  if (Array.isArray(res?.documents)) return res.documents
+  if (Array.isArray(res?.items)) return res.items
+  return []
+}
+
+export function extractDocumentItem(res) {
+  if (!res || typeof res !== 'object') return null
+  if (res.document && typeof res.document === 'object') return res.document
+  if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
+    if (res.data.document && typeof res.data.document === 'object') return res.data.document
+    return res.data
+  }
+  if (res.id || res.number || res.nomor) return res
+  return null
+}
+
 export function getToken() {
   return localStorage.getItem('sipakai_token') || ''
 }
@@ -280,13 +300,35 @@ export const api = {
   },
 
   // Documents
-  async getInbox(page = 1) {
-    return request(`/documents/inbox?page=${page}`)
+  async getInbox(page = 1, perPage = 200) {
+    const res = await request(`/documents/inbox?page=${page}&per_page=${perPage}`)
+    const list = extractDocumentsList(res)
+    return Array.isArray(res) ? { data: list } : { ...res, data: list }
   },
 
   async getDocuments(params = {}) {
-    const query = new URLSearchParams(params).toString()
-    return request(`/documents?${query}`)
+    const cleanParams = { per_page: 200 }
+    Object.entries(params || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') cleanParams[k] = v
+    })
+    const query = new URLSearchParams(cleanParams).toString()
+    const res = await request(`/documents${query ? `?${query}` : ''}`)
+    const list = extractDocumentsList(res)
+    return Array.isArray(res) ? { data: list } : { ...res, data: list }
+  },
+
+  async getDocumentsByType(type, extraParams = {}) {
+    const normalizedType = String(type || '').toLowerCase()
+    const res = await this.getDocuments({ ...extraParams, type: normalizedType }).catch(() => null)
+    let list = extractDocumentsList(res)
+    if (list.length === 0) {
+      const allRes = await this.getDocuments(extraParams).catch(() => null)
+      list = extractDocumentsList(allRes)
+    }
+    if (normalizedType) {
+      list = list.filter((d) => !d.type || String(d.type).toLowerCase() === normalizedType)
+    }
+    return { ...(res && typeof res === 'object' ? res : {}), data: list }
   },
 
   async getDocument(id) {

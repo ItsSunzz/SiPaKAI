@@ -33,7 +33,7 @@ import {
   XCircle,
   FileDown
 } from 'lucide-react';
-import { api } from '../services/api';
+import { api, extractDocumentItem } from '../services/api';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
 import DocumentDetailTabs from '../components/DocumentDetailTabs';
@@ -177,10 +177,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
       let foundDoc = null;
       try {
         const res = await api.getDocument(id);
-        const apiData = res?.document || res;
-        if (apiData && (apiData.id || apiData.number)) {
-          foundDoc = apiData;
-        }
+        foundDoc = extractDocumentItem(res);
       } catch (err) {
         console.warn('API getDocument failed:', err);
       }

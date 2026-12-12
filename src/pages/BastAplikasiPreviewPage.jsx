@@ -30,7 +30,7 @@ import {
   Info,
   FileUp
 } from 'lucide-react';
-import { api, fallbackDocuments } from '../services/api';
+import { api, extractDocumentItem } from '../services/api';
 import KaiLogo from '../components/KaiLogo';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
@@ -177,73 +177,15 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const res = await api.getDocument(id).catch(() => null);
-      if (res && (res.id || res.data)) {
-        const d = res.document || res.data || res;
+      const res = await api.getDocument(id);
+      const d = extractDocumentItem(res);
+      if (d) {
         setDoc(d);
       } else {
-        // Fallback demo data for HO-02
-        setDoc({
-          id: id,
-          number: `FR.SM/TI/011.002/10-2026/00${id}`,
-          type: 'ho02',
-          status: 'pending',
-          data: {
-            no_dokumen: 'FR.SM/TI/011.002/10-2020',
-            tanggal_terbit: '12 Oktober 2020',
-            versi: '02-2020',
-            ref_number: 'REF/TI-KAI/X/2026/088',
-            tanggal_ref: '2026-10-18',
-            business_area: 'BA-0100',
-            hari_pelaksanaan: 'Senin',
-            tanggal_pelaksanaan: '18 Oktober 2026',
-            penyerah: {
-              nama: 'Ahmad Fauzi Setiawan',
-              nipp: '54892',
-              jabatan: 'Spv Operasional Infrastruktur TI',
-              tempat_kedudukan: 'Kantor Pusat Bandung',
-              personal_area: 'PA-0100 Bandung'
-            },
-            penerima: {
-              nama: 'Wahyu Hidayat, S.T.',
-              nipp: '61204',
-              jabatan: 'Junior Manager Keuangan & Aset Daop 6',
-              tempat_kedudukan: 'Daop 6 Yogyakarta',
-              personal_area: 'PA-0600 Yogyakarta',
-              owner_responsible: 'Vice President Keuangan (Persero)',
-              custodian: 'Unit TI Daop 6 Yogyakarta'
-            },
-            accounts: [
-              {
-                id: 1,
-                nama_aplikasi: 'SAP S/4HANA Finance (FI/CO)',
-                username: 'wahyu.hidayat',
-                password: 'KaiPassword2026!'
-              },
-              {
-                id: 2,
-                nama_aplikasi: 'SirSAK Mobile Daop 6',
-                username: 'wh_daop6',
-                password: 'Daop6Secure#99'
-              },
-              {
-                id: 3,
-                nama_aplikasi: 'Cisco AnyConnect VPN Dinas',
-                username: 'vpn_61204',
-                password: 'VpnAccess*2026'
-              }
-            ],
-            keperluan:
-              'Akses otorisasi persetujuan transaksi anggaran operasional dan mutasi inventaris stasiun Daop 6 Yogyakarta.',
-            masa_aktif: {
-              mulai: '2026-10-18',
-              selesai: '2027-10-18'
-            }
-          }
-        });
+        setErrorMessage('Dokumen BAST User Aplikasi tidak ditemukan di server.');
       }
     } catch (e) {
-      setErrorMessage('Dokumen gagal dimuat.');
+      setErrorMessage(e?.message || 'Gagal memuat dokumen BAST User Aplikasi dari server.');
     } finally {
       setLoading(false);
     }

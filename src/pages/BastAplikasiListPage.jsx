@@ -77,8 +77,8 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
   const loadDocuments = async () => {
     setIsLoading(true);
     try {
-      const res = await api.getDocuments({ type: 'ho02' }).catch(() => null);
-      if (res && res.data && res.data.length > 0) {
+      const res = await api.getDocumentsByType('ho02').catch(() => ({ data: [] }));
+      if (res && Array.isArray(res.data) && res.data.length > 0) {
         const mapped = res.data.map((d) => {
           const docData = d.data || {};
           const mergedRefs = Array.isArray(docData.merged_references)

@@ -597,7 +597,7 @@ export default function PenghapusanFormPage({ user }) {
     setIsImportModalOpen(true);
     setIsLoadingDsp02(true);
     try {
-      const res = await api.getDocuments({ type: 'dsp02', status: 'approved' }).catch(() => null);
+      const res = await api.getDocumentsByType('dsp02', { status: 'approved' }).catch(() => null);
       const raw = Array.isArray(res) ? res : (res?.data || []);
       const approvedList = raw.filter((doc) => {
         const st = String(doc.status || '').toLowerCase();

@@ -33,7 +33,7 @@ import DocumentDetailModal from './components/DocumentDetailModal'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import Login from './components/Login'
-import { api, fallbackDocuments, getToken, setToken } from './services/api'
+import { api, extractDocumentsList, getToken, setToken } from './services/api'
 
 const formatJabatan = (jabatan) => {
   if (!jabatan) return ''
@@ -84,9 +84,14 @@ function AppContent() {
     if (!isAuthenticated) return;
     setIsLoading(true)
     try {
-      const res = await api.getInbox().catch(() => api.getDocuments())
-      if (res.data && res.data.length > 0) {
-        const mapped = res.data.map((doc) => ({
+      let res = await api.getInbox().catch(() => null)
+      let rawDocs = extractDocumentsList(res)
+      if (rawDocs.length === 0) {
+        res = await api.getDocuments().catch(() => null)
+        rawDocs = extractDocumentsList(res)
+      }
+      if (rawDocs.length > 0) {
+        const mapped = rawDocs.map((doc) => ({
           id: doc.id,
           number: doc.number,
           inventory_code: doc.data?.id_aset || doc.data?.no_inventaris || `ID-${doc.id}`,

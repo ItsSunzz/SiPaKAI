@@ -85,8 +85,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
     setIsLoading(true);
     try {
       const [resDsp02, resDsp03] = await Promise.all([
-        api.getDocuments({ type: 'dsp02', status: 'approved' }).catch(() => ({ data: [] })),
-        api.getDocuments({ type: 'dsp03' }).catch(() => ({ data: [] })),
+        api.getDocumentsByType('dsp02', { status: 'approved' }).catch(() => ({ data: [] })),
+        api.getDocumentsByType('dsp03').catch(() => ({ data: [] })),
       ]);
 
       // 1. Berita Acara Pemusnahan (DSP-02) yang sudah berstatus APPROVED (strictly sequential, tidak melompat ke DSP-01)

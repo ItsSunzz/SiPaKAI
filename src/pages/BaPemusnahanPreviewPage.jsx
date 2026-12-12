@@ -35,7 +35,7 @@ import {
   RefreshCw,
   Sparkles
 } from 'lucide-react';
-import { api, fallbackDocuments } from '../services/api';
+import { api, extractDocumentItem } from '../services/api';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
 import DocumentDetailTabs from '../components/DocumentDetailTabs';
@@ -168,7 +168,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
         satuan: it.satuan || 'Unit',
         metode_pemusnahan: it.metode_pemusnahan || 'Penghancuran fisik',
         keterangan: it.keterangan || it.hasil_pemusnahan || 'Dimusnahkan',
-      })) : (d.items || sampleDocFallback.items).map(it => ({
+      })) : (d.items || []).map(it => ({
         nama_aset: it.nama_aset || it.nama,
         jenis_aset: it.jenis_aset || it.kategori || 'Perangkat Keras',
         id_aset: it.id_aset || it.no_inventaris || '-',
@@ -225,32 +225,17 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
         console.warn('Failed to load users list:', err);
       }
 
-      // 2. Fetch document from backend
-      let foundDoc = null;
-      try {
-        const res = await api.getDocument(id);
-        const apiData = res?.document || res;
-        if (apiData && (apiData.id || apiData.number)) {
-          foundDoc = apiData;
-        }
-      } catch (err) {
-        console.warn('API getDocument failed, checking local storage:', err);
-      }
-
-      // 3. Fallback to localStorage (drafts created locally)
+      // 2. Fetch document directly from backend API
+      const res = await api.getDocument(id);
+      const foundDoc = extractDocumentItem(res);
       if (!foundDoc) {
-        const localSaved = JSON.parse(localStorage.getItem('sipakai_dsp02_docs') || '[]');
-        const match = localSaved.find(d => String(d.id) === String(id));
-        if (match) {
-          foundDoc = match;
-        } else {
-          foundDoc = sampleDocFallback;
-        }
+        setErrorMessage('Dokumen Berita Acara Pemusnahan tidak ditemukan di server.');
+        return;
       }
 
       setDoc(foundDoc);
 
-      // 4. Generate on-the-fly PDF preview via backend function
+      // 3. Generate on-the-fly PDF preview via backend function
       await generateBackendPdfPreview(foundDoc);
 
       // Auto print check
@@ -258,8 +243,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
         setTimeout(() => handlePrintPdf(), 800);
       }
     } catch (e) {
-      setDoc(sampleDocFallback);
-      await generateBackendPdfPreview(sampleDocFallback);
+      setErrorMessage(e?.message || 'Gagal memuat dokumen Berita Acara Pemusnahan dari server.');
     } finally {
       setLoading(false);
     }
