@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { X, FileDown, CheckCircle, Clock, AlertCircle, FileText, CheckSquare } from 'lucide-react'
-import { api, fallbackDocuments } from '../services/api'
+import { api, extractDocumentItem } from '../services/api'
 
 export default function DocumentDetailModal({ docId, onClose, onReview, user }) {
   const [doc, setDoc] = useState(null)
@@ -12,29 +12,14 @@ export default function DocumentDetailModal({ docId, onClose, onReview, user }) 
       try {
         setLoading(true)
         const res = await api.getDocument(docId)
-        setDoc(res?.document || res)
-      } catch (err) {
-        // Fallback for dummy documents
-        const found = fallbackDocuments.find(d => d.id === docId)
-        if (found) {
-          setDoc({
-            ...found,
-            items: [
-              {
-                id_aset: found.inventory_code,
-                nama_aset: found.category_label,
-                alasan_pemusnahan: 'Penyusutan nilai buku dan keausan operasional',
-              }
-            ],
-            approvals: [
-              { step: 1, approver: { name: 'Ahmad Fauzi (Asmen TI)' }, action: 'APPROVED', note: 'Kondisi fisik telah dicek di lokasi' },
-              { step: 2, approver: { name: 'Bambang Suryo (Manager TI)' }, action: 'PENDING', note: 'Menunggu otorisasi disposal' },
-            ]
-          })
-          setError(null)
+        const item = extractDocumentItem(res)
+        if (item) {
+          setDoc(item)
         } else {
-          setError(err.message || 'Gagal mengambil rincian dokumen.')
+          setError('Dokumen tidak ditemukan di server.')
         }
+      } catch (err) {
+        setError(err.message || 'Gagal mengambil rincian dokumen dari server.')
       } finally {
         setLoading(false);
       }

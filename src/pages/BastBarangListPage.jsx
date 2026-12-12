@@ -121,18 +121,8 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
   const fetchDocs = async () => {
     setIsLoading(true);
     try {
-      let fetchedList = [];
-      const res = await api.getDocuments({ type: 'ho01' }).catch(() => null);
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        fetchedList = res.data;
-      } else {
-        const allRes = await api.getDocuments().catch(() => null);
-        if (allRes?.data && Array.isArray(allRes.data)) {
-          fetchedList = allRes.data.filter(
-            (d) => d.type === 'ho01' || d.category_type === 'bast'
-          );
-        }
-      }
+      const res = await api.getDocumentsByType('ho01').catch(() => ({ data: [] }));
+      const fetchedList = Array.isArray(res?.data) ? res.data : [];
 
       if (fetchedList.length > 0) {
         const mapped = fetchedList.map((doc, idx) => {

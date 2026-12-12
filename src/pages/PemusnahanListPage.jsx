@@ -68,7 +68,7 @@ export default function PemusnahanListPage({ user }) {
     setIsLoading(true);
     try {
       const [res, approversRes] = await Promise.all([
-        api.getDocuments({ type: 'dsp01' }),
+        api.getDocumentsByType('dsp01'),
         api.getApprovers('all=1').catch(() => api.getApprovers()).catch(() => []),
       ]);
       const approversList = Array.isArray(approversRes) ? approversRes : approversRes?.data || [];

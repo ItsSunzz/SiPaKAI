@@ -16,7 +16,7 @@ import {
   CheckSquare,
   Lock
 } from 'lucide-react'
-import { api, fallbackDocuments } from '../services/api'
+import { api, extractDocumentItem } from '../services/api'
 
 const formatJabatanText = (jabatan) => {
   if (!jabatan) return ''
@@ -50,37 +50,14 @@ export default function ReviewModal({ doc, onClose, onAction, isSubmitting, user
         console.error('Failed to load approvers:', e);
       }
 
-      // Load full document data
+      // Load full document data from backend API
       try {
         setLoadingDetail(true);
         const res = await api.getDocument(doc.id);
-        const fetched = res?.document || res;
-        if (fetched) {
-          setDocDetail(fetched);
-        } else {
-          setDocDetail(doc);
-        }
+        const fetched = extractDocumentItem(res);
+        setDocDetail(fetched || doc);
       } catch (err) {
-        // Fallback for dummy documents
-        const found = fallbackDocuments.find(d => d.id === doc.id);
-        if (found) {
-          setDocDetail({
-            ...found,
-            items: [
-              {
-                id_aset: found.inventory_code || '104-KAI-SRV-2018',
-                nama_aset: found.category_label || 'Pemusnahan Aset TI (Scrap)',
-                alasan_pemusnahan: 'Kerusakan fatal sistem operasi & depresiasi penuh',
-              }
-            ],
-            approvals: [
-              { step: 1, approver: { name: 'Ahmad Fauzi Setiawan (Asmen TI)' }, action: 'APPROVED', note: 'Pemeriksaan fisik telah selesai di server room' },
-              { step: 2, approver: { name: 'Bambang Suryo Pratama (Manager TI)' }, action: 'PENDING', note: 'Menunggu otorisasi disposal & sanitasi media' },
-            ]
-          });
-        } else {
-          setDocDetail(doc);
-        }
+        setDocDetail(doc);
       } finally {
         setLoadingDetail(false);
       }

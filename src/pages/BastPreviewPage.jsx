@@ -26,7 +26,7 @@ import {
   Image,
   FileImage
 } from 'lucide-react';
-import { api, fallbackDocuments } from '../services/api';
+import { api, extractDocumentItem } from '../services/api';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
 import DocumentDetailTabs from '../components/DocumentDetailTabs';
@@ -92,47 +92,7 @@ export default function BastPreviewPage({ user, onDocumentUpdated }) {
         throw new Error('Dokumen tidak ditemukan.');
       }
     } catch (e) {
-      console.warn('Backend fetch failed, checking fallback:', e);
-      const found = fallbackDocuments.find((d) => String(d.id) === String(id));
-      if (found) {
-        setDoc({
-          ...found,
-          data: {
-            tanggal_serah_terima: '2026-10-18',
-            tempat_serah_terima: 'Daop 6 Yogyakarta',
-            nama_unit: 'Unit Teknologi Informasi',
-            wilayah: 'Daop 6 Yogyakarta',
-            penyerah: {
-              nama: 'Budi Santoso',
-              nipp: 'P001',
-              jabatan: 'Manager',
-              tempat_kedudukan: 'Yogyakarta',
-              personal_area: 'PA01',
-            },
-            penerima: {
-              nama: 'Andi Wijaya',
-              nipp: 'P002',
-              jabatan: 'Staff',
-              tempat_kedudukan: 'Yogyakarta',
-              personal_area: 'PA02',
-              owner_responsible: 'Andi Wijaya',
-              custodian: 'Unit Teknologi Informasi',
-            },
-          },
-          items: [
-            {
-              nama_barang: 'Laptop Dell',
-              brand_series: 'Latitude 5440',
-              no_inventaris: 'INV-001',
-              serial_number: 'SN-001',
-              keterangan: 'Kondisi baik',
-            },
-          ],
-          note: 'Mohon ditandatangani pihak penyerah/penerima',
-        });
-      } else {
-        setErrorMessage(e.message || 'Gagal memuat dokumen BAST.');
-      }
+      setErrorMessage(e.message || 'Gagal memuat dokumen BAST dari server.');
     } finally {
       if (showLoading) setLoading(false);
     }

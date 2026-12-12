@@ -186,8 +186,7 @@ export default function Dsp01PullModal({
             const raw = Array.isArray(res) ? res : res?.data || res?.documents || [];
             list = raw.filter(isDocApproved);
           } catch {
-            const fallbackRes = await api.getDocuments({
-              type: 'dsp01',
+            const fallbackRes = await api.getDocumentsByType('dsp01', {
               status: 'approved',
               ...(q ? { q } : {}),
             });
@@ -195,8 +194,7 @@ export default function Dsp01PullModal({
           }
         } else {
           // Hanya ambil dokumen dari tahap tepat sebelumnya yang sudah berstatus APPROVED
-          const res = await api.getDocuments({
-            type: enforcedSourceType,
+          const res = await api.getDocumentsByType(enforcedSourceType, {
             status: 'approved',
             ...(q ? { q } : {}),
           });

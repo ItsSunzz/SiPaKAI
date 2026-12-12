@@ -79,8 +79,8 @@ export default function BaPemusnahanListPage({ user }) {
     setIsLoading(true);
     try {
       const [resDsp01, resDsp02] = await Promise.all([
-        api.getDocuments({ type: 'dsp01', status: 'approved' }).catch(() => ({ data: [] })),
-        api.getDocuments({ type: 'dsp02' }).catch(() => ({ data: [] })),
+        api.getDocumentsByType('dsp01', { status: 'approved' }).catch(() => ({ data: [] })),
+        api.getDocumentsByType('dsp02').catch(() => ({ data: [] })),
       ]);
 
       // 1. Permohonan Pemusnahan (DSP-01) yang sudah berstatus APPROVED (siap ditarik / digabung menjadi BA DSP-02)

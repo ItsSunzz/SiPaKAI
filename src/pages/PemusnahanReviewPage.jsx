@@ -33,7 +33,7 @@ import {
   Maximize2,
   ExternalLink
 } from 'lucide-react';
-import { api, fallbackDocuments } from '../services/api';
+import { api, extractDocumentItem } from '../services/api';
 import DocumentDetailTabs from '../components/DocumentDetailTabs';
 
 const formatJabatanText = (jabatan) => {
@@ -78,52 +78,11 @@ export default function PemusnahanReviewPage({ user }) {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      // 1. Fetch document detail
-      let docData = null;
-      try {
-        const res = await api.getDocument(id);
-        docData = res?.document || res;
-      } catch (err) {
-        // Fallback search in fallbackDocuments
-        const found = fallbackDocuments.find(d => String(d.id) === String(id));
-        if (found) {
-          docData = {
-            ...found,
-            items: [
-              {
-                id_aset: found.inventory_code || '104-KAI-SRV-2018',
-                nama_aset: found.category_label || 'Server Dell PowerEdge R740',
-                jenis_aset: 'Fisik (Hardware)',
-                alasan_pemusnahan: 'Kerusakan fatal motherboard & melewati batas usia depresiasi 5 tahun',
-              },
-              {
-                id_aset: 'MAC-7721-CC-081',
-                nama_aset: 'Cisco Catalyst 3850 48-Port PoE',
-                jenis_aset: 'Jaringan (Network)',
-                alasan_pemusnahan: 'Port modul korsleting sambaran petir, tidak dapat direparasi',
-              }
-            ],
-            approvals: [
-              { 
-                step: 1, 
-                approver: { name: 'Ahmad Fauzi Setiawan', nama: 'Ahmad Fauzi Setiawan', jabatan: 'Asisten Manager TI' }, 
-                action: 'APPROVED', 
-                aksi: 'approved',
-                catatan: 'Kondisi fisik telah dicek langsung di server farm Juanda.', 
-                acted_at: '2026-10-12 08:30' 
-              },
-              { 
-                step: 2, 
-                approver: { name: 'Bambang Suryo Pratama', nama: 'Bambang Suryo Pratama', jabatan: 'Manager TI' }, 
-                action: 'PENDING', 
-                aksi: 'pending',
-                catatan: null 
-              },
-            ]
-          };
-        } else {
-          throw err;
-        }
+      // 1. Fetch document detail directly from backend API
+      const res = await api.getDocument(id);
+      const docData = extractDocumentItem(res);
+      if (!docData) {
+        throw new Error('Dokumen tidak ditemukan di server.');
       }
 
       setDoc(docData);
