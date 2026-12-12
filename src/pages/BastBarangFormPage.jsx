@@ -66,7 +66,7 @@ export default function BastBarangFormPage({ user }) {
 
   // Kop dokumen (tampilan saja, tidak dikirim ke backend)
   const [kop, setKop] = useState({
-    nomor: 'FR.SM/TI/011.001/10-2020',
+    nomor: 'FR.SM/TI/011.002/10-2020',
     tanggal_terbit: '12 Oktober 2020',
     status_revisi: '02-2020',
     halaman: '1 dari 1',
@@ -79,6 +79,7 @@ export default function BastBarangFormPage({ user }) {
   const [mergedParentDocs, setMergedParentDocs] = useState([]);
 
   const [generalData, setGeneralData] = useState({
+    business_area: 'B060',
     tanggal_serah_terima: todayIso(),
     tempat_serah_terima: '',
     nama_unit: '',
@@ -99,6 +100,8 @@ export default function BastBarangFormPage({ user }) {
     jabatan: '',
     tempat_kedudukan: '',
     personal_area: '',
+    owner_responsible: '',
+    custodian: '',
   });
 
   const [penyerahUserId, setPenyerahUserId] = useState(25); // penandatangan kedua
@@ -194,8 +197,9 @@ export default function BastBarangFormPage({ user }) {
           setIsLockedNonDraft(true);
         }
 
-        if (data.tanggal_serah_terima || data.tempat_serah_terima || data.nama_unit || data.wilayah) {
+        if (data.business_area || data.tanggal_serah_terima || data.tempat_serah_terima || data.nama_unit || data.wilayah) {
           setGeneralData({
+            business_area: data.business_area || 'B060',
             tanggal_serah_terima: data.tanggal_serah_terima || '',
             tempat_serah_terima: data.tempat_serah_terima || '',
             nama_unit: data.nama_unit || '',
@@ -210,6 +214,8 @@ export default function BastBarangFormPage({ user }) {
             jabatan: data.penerima.jabatan || '',
             tempat_kedudukan: data.penerima.tempat_kedudukan || '',
             personal_area: data.penerima.personal_area || '',
+            owner_responsible: data.penerima.owner_responsible || '',
+            custodian: data.penerima.custodian || '',
           });
         }
         const secondPartyId = doc.penyerah_user_id || data.penyerah_user_id || doc.approver_id;
@@ -404,13 +410,16 @@ export default function BastBarangFormPage({ user }) {
   const updatePenerima = (field, value) => setPenerima((prev) => ({ ...prev, [field]: value }));
 
   const applyPegawaiToPenerima = (p) => {
-    setPenerima({
+    setPenerima((prev) => ({
+      ...prev,
       nama: p.nama,
       nipp: p.nipp,
       jabatan: p.jabatan,
       tempat_kedudukan: p.tempat_kedudukan,
       personal_area: p.personal_area || 'PA02',
-    });
+      owner_responsible: prev.owner_responsible || p.nama,
+      custodian: prev.custodian || p.unit || generalData.nama_unit || '',
+    }));
     if (p.id) setPenyerahUserId(Number(p.id));
   };
 
@@ -565,8 +574,9 @@ export default function BastBarangFormPage({ user }) {
 
   // ---------- PAYLOAD & VALIDASI ----------
   const buildData = () => ({
+    business_area: generalData.business_area || 'B060',
     tanggal_serah_terima: generalData.tanggal_serah_terima,
-    tempat_serah_terima: generalData.tempat_serah_terima,
+    tempat_serah_terima: generalData.tempat_serah_terima || generalData.wilayah || 'Daop 6 Yogyakarta',
     nama_unit: generalData.nama_unit,
     wilayah: generalData.wilayah,
     penyerah: {
@@ -582,8 +592,8 @@ export default function BastBarangFormPage({ user }) {
       jabatan: penerima.jabatan,
       tempat_kedudukan: penerima.tempat_kedudukan,
       personal_area: penerima.personal_area,
-      owner_responsible: penerima.nama,
-      custodian: generalData.nama_unit,
+      owner_responsible: penerima.owner_responsible || penerima.nama,
+      custodian: penerima.custodian || generalData.nama_unit,
     },
   });
 
@@ -598,8 +608,8 @@ export default function BastBarangFormPage({ user }) {
 
   const validateForm = () => {
     const g = generalData;
-    if (!g.tanggal_serah_terima || !g.tempat_serah_terima || !g.nama_unit || !g.wilayah) {
-      setSubmitError('Informasi umum serah terima (Tanggal, Tempat, Nama Unit, Wilayah) wajib lengkap.');
+    if (!g.tanggal_serah_terima || !g.nama_unit || !g.wilayah) {
+      setSubmitError('Informasi umum serah terima (Tanggal, Nama Unit, dan Wilayah) wajib lengkap.');
       return false;
     }
     if (!penyerah.nama || !penyerah.nipp || !penyerah.jabatan || !penyerah.tempat_kedudukan || !penyerah.personal_area) {
@@ -996,318 +1006,220 @@ export default function BastBarangFormPage({ user }) {
 
       {/* === SHEET KERTAS FORMULIR (HO-01) === */}
       <div className="w-full bg-white border border-slate-300 shadow-md p-6 sm:p-10 font-sans text-slate-900 rounded-none md:rounded-lg">
-        {/* 1. KOP */}
-        <div className="border border-black">
-          <div className="grid grid-cols-12 border-b border-black">
-            <div className="col-span-3 border-r border-black p-3 flex items-center justify-center bg-white">
-              <img
-                src="/images/kai_logo.png"
-                alt="Logo PT Kereta Api Indonesia (Persero)"
-                className="h-10 sm:h-12 w-auto object-contain"
-              />
-            </div>
-            <div className="col-span-5 border-r border-black p-3 text-center flex flex-col justify-center bg-white">
-              <div className="font-extrabold text-xs sm:text-sm tracking-wider text-black uppercase">
-                PT KERETA API INDONESIA (PERSERO)
-              </div>
-              <div className="font-bold text-xs tracking-wider text-black uppercase mt-0.5">SISTEM INFORMASI</div>
-            </div>
-            <div className="col-span-4 p-0 bg-white text-[11px] leading-tight">
-              <table className="w-full h-full border-collapse">
-                <tbody>
-                  {metaRows.map(([label, field, extra], i) => (
-                    <tr key={field} className={i < metaRows.length - 1 ? 'border-b border-black' : ''}>
-                      <td className="w-24 px-2 py-1 font-semibold border-r border-black text-black">{label}</td>
-                      <td className="px-2 py-0.5 text-black">
-                        <input
-                          type="text"
-                          value={kop[field]}
-                          onChange={(e) => updateKop(field, e.target.value)}
-                          aria-label={label}
-                          className={`w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5 ${extra}`}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div className="grid grid-cols-12">
-            <div className="col-span-3 border-r border-black p-2 flex items-center justify-center bg-white">
-              <span className="border-2 border-[#f05a22] text-[#f05a22] font-black text-xs px-3.5 py-1 rounded tracking-widest uppercase">
-                TERBATAS
-              </span>
-            </div>
-            <div className="col-span-9 p-2 text-center flex items-center justify-center bg-white">
-              <input
-                type="text"
-                value={kop.judul}
-                onChange={(e) => updateKop('judul', e.target.value)}
-                aria-label="Judul formulir"
-                className="w-full text-center bg-transparent border-0 font-black text-xs sm:text-sm tracking-wider text-black uppercase focus:outline-none focus:ring-1 focus:ring-black"
-              />
-            </div>
-          </div>
-        </div>
+        {/* 1. KOP RESMI KAI (4-ROW GRID SESUAI FR.SM/TI/011.002/10-2020) */}
+        <table className="w-full border-collapse border border-black text-black">
+          <tbody>
+            <tr>
+              <td rowSpan={2} className="w-[21%] border-r border-b border-black p-2.5 text-center align-middle bg-white">
+                <img
+                  src="/images/kai_logo.png"
+                  alt="Logo PT Kereta Api Indonesia (Persero)"
+                  className="h-10 sm:h-11 w-auto object-contain mx-auto"
+                />
+              </td>
+              <td rowSpan={2} className="w-[43%] border-r border-b border-black p-2.5 text-center align-middle bg-white">
+                <div className="font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase leading-tight">
+                  PT KERETA API INDONESIA
+                </div>
+                <div className="font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase leading-tight">
+                  (PERSERO)
+                </div>
+                <div className="font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase leading-tight">
+                  SISTEM INFORMASI
+                </div>
+              </td>
+              <td className="w-[14%] border-b border-black px-2 py-1 text-[11px] font-medium whitespace-nowrap">Nomor</td>
+              <td className="w-[22%] border-b border-black px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={kop.nomor}
+                    onChange={(e) => updateKop('nomor', e.target.value)}
+                    aria-label="Nomor"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] font-mono px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td className="border-b border-black px-2 py-1 text-[11px] font-medium whitespace-nowrap">Tanggal Terbit</td>
+              <td className="border-b border-black px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={kop.tanggal_terbit}
+                    onChange={(e) => updateKop('tanggal_terbit', e.target.value)}
+                    aria-label="Tanggal Terbit"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td rowSpan={2} className="border-r border-black p-2 text-center align-middle bg-white">
+                <span className="inline-block border-2 border-yellow-400 text-yellow-500 font-extrabold text-xs px-4 py-1 tracking-wider uppercase">
+                  TERBATAS
+                </span>
+              </td>
+              <td rowSpan={2} className="border-r border-black p-2 text-center align-middle bg-white">
+                <input
+                  type="text"
+                  value={kop.judul}
+                  onChange={(e) => updateKop('judul', e.target.value)}
+                  aria-label="Judul formulir"
+                  className="w-full text-center bg-transparent border-0 font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase focus:outline-none focus:ring-1 focus:ring-black"
+                />
+              </td>
+              <td className="border-b border-black px-2 py-1 text-[11px] font-medium whitespace-nowrap">Versi</td>
+              <td className="border-b border-black px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={kop.status_revisi}
+                    onChange={(e) => updateKop('status_revisi', e.target.value)}
+                    aria-label="Versi"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td className="px-2 py-1 text-[11px] font-medium whitespace-nowrap">Halaman</td>
+              <td className="px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={kop.halaman}
+                    onChange={(e) => updateKop('halaman', e.target.value)}
+                    aria-label="Halaman"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-        {/* 2. KOTAK PARAMETER */}
-        <div className="border border-black p-3.5 my-4 space-y-2.5 text-xs text-black bg-white">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-40 font-semibold">Tanggal Serah Terima *</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <input
-              type="date"
-              value={generalData.tanggal_serah_terima}
-              onChange={(e) => updateGeneral('tanggal_serah_terima', e.target.value)}
-              className={underlineInput}
-            />
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-40 font-semibold">Tempat Serah Terima *</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <input
-              type="text"
-              value={generalData.tempat_serah_terima}
-              onChange={(e) => updateGeneral('tempat_serah_terima', e.target.value)}
-              placeholder="Contoh: Daop 6 Yogyakarta"
-              className={underlineInput}
-            />
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-40 font-semibold">Nama Unit Pengelola *</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <input
-              type="text"
-              value={generalData.nama_unit}
-              onChange={(e) => updateGeneral('nama_unit', e.target.value)}
-              placeholder="Contoh: Unit Teknologi Informasi"
-              className={underlineInput}
-            />
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-40 font-semibold">Wilayah Kedinasan *</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <input
-              type="text"
-              value={generalData.wilayah}
-              onChange={(e) => updateGeneral('wilayah', e.target.value)}
-              placeholder="Contoh: Daop 6 Yogyakarta"
-              className={underlineInput}
-            />
-          </div>
-        </div>
-
-        {/* 3. PIHAK I (PENYERAH) */}
-        <div className="my-4 text-xs text-black space-y-2.5 bg-white">
-          <div className="font-bold">Yang bertanda tangan di bawah ini (Pihak I / Penyerah):</div>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <span className="sm:col-span-2 font-semibold">Nama &amp; NIPP</span>
-            <div className="sm:col-span-10 flex flex-wrap items-center gap-2">
-              <span>:</span>
-              <input
-                type="text"
-                value={penyerah.nama}
-                onChange={(e) => updatePenyerah('nama', e.target.value)}
-                placeholder="Nama Penyerah"
-                className="w-48 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
-              />
-              <span>—</span>
-              <input
-                type="text"
-                value={penyerah.nipp}
-                onChange={(e) => updatePenyerah('nipp', e.target.value)}
-                placeholder="NIPP"
-                className="w-36 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-mono text-slate-700"
-              />
-              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                <Lock className="w-2.5 h-2.5" /> Terverifikasi SSO
-              </span>
-            </div>
-
-            <span className="sm:col-span-2 font-semibold">Jabatan</span>
-            <div className="sm:col-span-10 flex items-center gap-2">
-              <span>:</span>
-              <input
-                type="text"
-                value={penyerah.jabatan}
-                onChange={(e) => updatePenyerah('jabatan', e.target.value)}
-                className="flex-1 max-w-md px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
-              />
-            </div>
-
-            <span className="sm:col-span-2 font-semibold">Tempat Kedudukan</span>
-            <div className="sm:col-span-10 flex items-center gap-2">
-              <span>:</span>
-              <input
-                type="text"
-                value={penyerah.tempat_kedudukan}
-                onChange={(e) => updatePenyerah('tempat_kedudukan', e.target.value)}
-                className="flex-1 max-w-md px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
-              />
-            </div>
-
-            <span className="sm:col-span-2 font-semibold">Personal Area</span>
-            <div className="sm:col-span-10 flex items-center gap-2">
-              <span>:</span>
-              <input
-                type="text"
-                value={penyerah.personal_area}
-                onChange={(e) => updatePenyerah('personal_area', e.target.value)}
-                className="flex-1 max-w-xs px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-mono font-medium"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* 4. PIHAK II (PENERIMA) */}
-        <div className="mt-5 text-xs text-black">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div className="font-bold">Kepada (Pihak II / Penerima):</div>
-            <button
-              type="button"
-              onClick={() => setIsSearchNippModalOpen(true)}
-              className="px-3 py-1.5 border border-slate-400 bg-blue-50 text-[#0b2046] hover:bg-blue-100 font-bold text-xs rounded shadow-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5 text-[#f05a22]" /> Cari berdasarkan NIPP
-            </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] table-fixed border-collapse border border-black text-xs">
-              <tbody>
-                <tr className="bg-slate-200 text-center font-bold text-black">
-                  <td className="border border-black p-2">NAMA LENGKAP PENERIMA *</td>
-                  <td className="border border-black p-2">NIPP *</td>
-                  <td className="border border-black p-2">JABATAN *</td>
-                </tr>
-                <tr className="align-top">
-                  <td className="border border-black p-2">
-                    <input
-                      type="text"
-                      value={penerima.nama}
-                      onChange={(e) => updatePenerima('nama', e.target.value)}
-                      placeholder="Nama lengkap penerima"
-                      className={`${boxInput} font-semibold`}
-                    />
-                    <p className="mt-1 text-[10px] text-slate-500">Pilih dari NIPP atau ketik langsung</p>
-                  </td>
-                  <td className="border border-black p-2">
-                    <input
-                      type="text"
-                      list="penerima-nipp-suggestions"
-                      value={penerima.nipp}
-                      onChange={(e) => handleNippChange(e.target.value)}
-                      placeholder="Ketik NIPP..."
-                      className={`${boxInput} font-mono font-bold`}
-                    />
-                    <datalist id="penerima-nipp-suggestions">
-                      {allPegawai.slice(0, 200).map((p) => (
-                        <option key={p.id || p.nipp} value={p.nipp}>
-                          {p.nama} - {p.jabatan}
-                        </option>
-                      ))}
-                    </datalist>
-                  </td>
-                  <td className="border border-black p-2">
-                    <input
-                      type="text"
-                      value={penerima.jabatan}
-                      onChange={(e) => updatePenerima('jabatan', e.target.value)}
-                      placeholder="Jabatan penerima"
-                      className={boxInput}
-                    />
-                  </td>
-                </tr>
-                <tr className="bg-slate-200 text-center font-bold text-black">
-                  <td colSpan={2} className="border border-black p-2">TEMPAT KEDUDUKAN *</td>
-                  <td className="border border-black p-2">PERSONAL AREA *</td>
-                </tr>
-                <tr className="align-top">
-                  <td colSpan={2} className="border border-black p-2">
-                    <input
-                      type="text"
-                      value={penerima.tempat_kedudukan}
-                      onChange={(e) => updatePenerima('tempat_kedudukan', e.target.value)}
-                      placeholder="Misal: Daop 6 Yogyakarta"
-                      className={boxInput}
-                    />
-                  </td>
-                  <td className="border border-black p-2">
-                    <input
-                      type="text"
-                      value={penerima.personal_area}
-                      onChange={(e) => updatePenerima('personal_area', e.target.value)}
-                      placeholder="Misal: PA02"
-                      className={`${boxInput} font-mono`}
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {penyerahUserId ? (
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-200 rounded px-3 py-1.5">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-                Penandatangan kedua terhubung otomatis: <strong>{penerima.nama || 'Pegawai'}</strong>
-                {penerima.nipp ? ` (NIPP: ${penerima.nipp})` : ''}
-              </span>
-              <span className="font-mono text-[10px] font-semibold bg-white border border-emerald-200 px-2 py-0.5 rounded">
-                User ID: #{penyerahUserId}
-              </span>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="pt-4 font-medium italic text-black font-serif text-xs">
-          dengan ini menyerahkan barang sebagai berikut:
-        </div>
-
-        {/* 5. TABEL BARANG */}
-        <div className="overflow-x-auto my-2">
-          <table className="w-full text-left text-xs border-collapse border border-black">
-            <thead className="bg-slate-200 text-black font-bold border-b border-black text-center text-xs">
+        {/* 2. KOTAK NO. REF, TANGGAL, BUSINESS AREA */}
+        <div className="my-4 w-full sm:w-[46%]">
+          <table className="w-full border-collapse border border-black text-xs text-black bg-white">
+            <tbody>
+              <tr className="border-b border-black">
+                <td className="w-32 px-2 py-1 font-medium whitespace-nowrap">No. Ref</td>
+                <td className="w-4 px-1 py-1 text-center">:</td>
+                <td className="px-2 py-1 font-mono text-slate-600">
+                  {existingDoc?.number || existingDoc?.data?.nomor_referensi || 'Otomatis (0001/MM/YYYY)'}
+                </td>
+              </tr>
+              <tr className="border-b border-black">
+                <td className="px-2 py-1 font-medium whitespace-nowrap">Tanggal *</td>
+                <td className="px-1 py-1 text-center">:</td>
+                <td className="px-2 py-0.5">
+                  <input
+                    type="date"
+                    value={generalData.tanggal_serah_terima}
+                    onChange={(e) => updateGeneral('tanggal_serah_terima', e.target.value)}
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-medium text-black"
+                  />
+                </td>
+              </tr>
               <tr>
-                <th className="w-10 border border-black p-2 align-middle">NO</th>
-                <th className="border border-black p-2 align-middle min-w-[180px]">
-                  <div>NAMA BARANG</div>
-                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(nama barang yang diserahkan)</div>
-                </th>
-                <th className="border border-black p-2 align-middle min-w-[150px]">
-                  <div>BRAND / SERIES</div>
-                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(merk dan tipe)</div>
-                </th>
-                <th className="w-40 border border-black p-2 align-middle">
-                  <div>NO. INVENTARIS</div>
-                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(nomor ID aset)</div>
-                </th>
-                <th className="w-40 border border-black p-2 align-middle">
-                  <div>SERIAL NUMBER</div>
-                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(nomor seri perangkat)</div>
-                </th>
-                <th className="border border-black p-2 align-middle min-w-[160px]">
-                  <div>KETERANGAN</div>
-                  <div className="text-[10px] font-normal italic normal-case text-slate-700">(kondisi fisik barang)</div>
-                </th>
-                <th className="w-14 border border-black p-2 align-middle text-center">AKSI</th>
+                <td className="px-2 py-1 font-medium whitespace-nowrap">Business Area</td>
+                <td className="px-1 py-1 text-center">:</td>
+                <td className="px-2 py-0.5">
+                  <input
+                    type="text"
+                    value={generalData.business_area}
+                    onChange={(e) => updateGeneral('business_area', e.target.value)}
+                    placeholder="B060"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-mono font-medium text-black"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* 3. PEMBUKA & PIHAK I (PENYERAH) */}
+        <div className="px-2 sm:px-7 my-4 text-xs text-black space-y-3 bg-white">
+          <div className="leading-relaxed">
+            Pada hari ini,{' '}
+            <span className="inline-block min-w-[90px] border-b border-dotted border-black px-2 font-medium text-center">
+              {generalData.tanggal_serah_terima
+                ? new Date(`${generalData.tanggal_serah_terima}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long' })
+                : '...............'}
+            </span>{' '}
+            tanggal{' '}
+            <span className="inline-block min-w-[140px] border-b border-dotted border-black px-2 font-medium text-center">
+              {generalData.tanggal_serah_terima
+                ? new Date(`${generalData.tanggal_serah_terima}T00:00:00`).toLocaleDateString('id-ID', {
+                    day: '2-digit',
+                    month: 'long',
+                    year: 'numeric',
+                  })
+                : '.........................'}
+            </span>
+          </div>
+
+          <div className="max-w-xl space-y-1.5 pt-1">
+            {[
+              ['Nama Lengkap *', 'nama', 'Nama lengkap penyerah', false],
+              ['Nipp *', 'nipp', 'NIPP penyerah', true],
+              ['Jabatan *', 'jabatan', 'Jabatan penyerah', false],
+              ['Tempat Kedudukan *', 'tempat_kedudukan', 'Misal: Daop 6 Yogyakarta', false],
+              ['Personal Area *', 'personal_area', 'Misal: PA01', true],
+            ].map(([label, field, placeholder, isMono]) => (
+              <div key={field} className="grid grid-cols-12 items-center gap-1">
+                <span className="col-span-4 font-normal text-black">{label}</span>
+                <div className="col-span-8 flex items-center gap-2">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={penyerah[field]}
+                    onChange={(e) => updatePenyerah(field, e.target.value)}
+                    placeholder={placeholder}
+                    className={`flex-1 px-1.5 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black ${isMono ? 'font-mono' : ''}`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-3 text-black">Menyerahkan barang-barang sebagai berikut:</div>
+        </div>
+
+        {/* 4. TABEL BARANG */}
+        <div className="overflow-x-auto px-1 sm:px-3 my-2">
+          <table className="w-full text-left text-xs border-collapse border border-black">
+            <thead className="bg-white text-black border-b border-black text-center text-xs">
+              <tr>
+                <th className="w-10 border border-black p-2 align-top font-normal">No</th>
+                <th className="border border-black p-2 align-top font-normal min-w-[180px]">Nama Barang</th>
+                <th className="border border-black p-2 align-top font-normal min-w-[140px]">Brand /<br />Series</th>
+                <th className="w-40 border border-black p-2 align-top font-normal">No. Inventaris</th>
+                <th className="w-40 border border-black p-2 align-top font-normal">Serial Number</th>
+                <th className="border border-black p-2 align-top font-normal min-w-[160px]">Keterangan</th>
+                <th className="w-12 border border-black p-2 align-top font-normal text-center">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item, idx) => (
                 <tr key={item.id} className="hover:bg-slate-50/70">
-                  <td className="border border-black p-2 text-center font-bold text-black align-middle">{idx + 1}</td>
-                  <td className="border border-black p-2 align-middle">
+                  <td className="border border-black p-1.5 text-center text-black align-middle">{idx + 1}</td>
+                  <td className="border border-black p-1.5 align-middle">
                     <input
                       type="text"
                       value={item.nama_barang}
                       onChange={(e) => handleItemChange(item.id, 'nama_barang', e.target.value)}
                       placeholder="Contoh: Laptop Dell"
-                      className={`${boxInput} font-semibold`}
+                      className={`${boxInput} font-medium`}
                     />
                   </td>
-                  <td className="border border-black p-2 align-middle">
+                  <td className="border border-black p-1.5 align-middle">
                     <input
                       type="text"
                       value={item.brand_series}
@@ -1316,16 +1228,16 @@ export default function BastBarangFormPage({ user }) {
                       className={boxInput}
                     />
                   </td>
-                  <td className="border border-black p-2 align-middle">
+                  <td className="border border-black p-1.5 align-middle">
                     <input
                       type="text"
                       value={item.no_inventaris}
                       onChange={(e) => handleItemChange(item.id, 'no_inventaris', e.target.value)}
                       placeholder="INV-001"
-                      className={`${boxInput} font-mono font-bold`}
+                      className={`${boxInput} font-mono`}
                     />
                   </td>
-                  <td className="border border-black p-2 align-middle">
+                  <td className="border border-black p-1.5 align-middle">
                     <input
                       type="text"
                       value={item.serial_number}
@@ -1334,7 +1246,7 @@ export default function BastBarangFormPage({ user }) {
                       className={`${boxInput} font-mono`}
                     />
                   </td>
-                  <td className="border border-black p-2 align-middle">
+                  <td className="border border-black p-1.5 align-middle">
                     <input
                       type="text"
                       value={item.keterangan}
@@ -1343,7 +1255,7 @@ export default function BastBarangFormPage({ user }) {
                       className={boxInput}
                     />
                   </td>
-                  <td className="border border-black p-2 text-center align-middle">
+                  <td className="border border-black p-1.5 text-center align-middle">
                     <button
                       type="button"
                       onClick={() => handleDeleteItem(item.id)}
@@ -1360,7 +1272,7 @@ export default function BastBarangFormPage({ user }) {
           </table>
         </div>
 
-        <div className="flex flex-wrap justify-end items-center gap-2 mt-2">
+        <div className="flex flex-wrap justify-end items-center gap-2 mt-2 px-1 sm:px-3">
           <span className="mr-auto text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-full">
             {items.length} Item
           </span>
@@ -1380,76 +1292,161 @@ export default function BastBarangFormPage({ user }) {
           </button>
         </div>
 
-        <div className="my-2 mt-4 text-xs italic text-slate-500 font-serif">-- End of File --</div>
-        <div className="my-2 text-xs italic text-black font-serif">
-          Demikian berita acara serah terima ini dibuat dengan sebenarnya.
-        </div>
+        {/* 5. KEPADA (PIHAK II / PENERIMA) */}
+        <div className="px-2 sm:px-7 mt-5 text-xs text-black space-y-2.5 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-black">Kepada :</div>
+            <button
+              type="button"
+              onClick={() => setIsSearchNippModalOpen(true)}
+              className="px-3 py-1.5 border border-slate-400 bg-blue-50 text-[#0b2046] hover:bg-blue-100 font-bold text-xs rounded shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-[#f05a22]" /> Cari berdasarkan NIPP
+            </button>
+          </div>
 
-        {/* 6. CATATAN & PENGESAHAN */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 my-6 pt-2">
-          <div className="md:col-span-5 border border-black p-3.5 text-xs flex flex-col bg-white">
-            <div className="font-bold text-black mb-1">Catatan :</div>
+          <div className="max-w-xl space-y-1.5">
+            <div className="grid grid-cols-12 items-center gap-1">
+              <span className="col-span-4 text-black">Nama Lengkap *</span>
+              <div className="col-span-8 flex items-center gap-2">
+                <span>:</span>
+                <input
+                  type="text"
+                  value={penerima.nama}
+                  onChange={(e) => updatePenerima('nama', e.target.value)}
+                  placeholder="Nama lengkap penerima"
+                  className="flex-1 px-1.5 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-12 items-center gap-1">
+              <span className="col-span-4 text-black">Nipp *</span>
+              <div className="col-span-8 flex items-center gap-2">
+                <span>:</span>
+                <input
+                  type="text"
+                  list="penerima-nipp-suggestions"
+                  value={penerima.nipp}
+                  onChange={(e) => handleNippChange(e.target.value)}
+                  placeholder="Ketik NIPP..."
+                  className="flex-1 px-1.5 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-mono font-medium text-black"
+                />
+                <datalist id="penerima-nipp-suggestions">
+                  {allPegawai.slice(0, 200).map((p) => (
+                    <option key={p.id || p.nipp} value={p.nipp}>
+                      {p.nama} - {p.jabatan}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+            </div>
+            {[
+              ['Jabatan *', 'jabatan', 'Jabatan penerima', false],
+              ['Tempat Kedudukan *', 'tempat_kedudukan', 'Misal: Daop 6 Yogyakarta', false],
+              ['Personal Area *', 'personal_area', 'Misal: PA02', true],
+              ['Owner Responsible', 'owner_responsible', 'Nama penanggung jawab (opsional)', false],
+              ['Custodian', 'custodian', 'Unit pengelola / custodian (opsional)', false],
+            ].map(([label, field, placeholder, isMono]) => (
+              <div key={field} className="grid grid-cols-12 items-center gap-1">
+                <span className="col-span-4 text-black">{label}</span>
+                <div className="col-span-8 flex items-center gap-2">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={penerima[field]}
+                    onChange={(e) => updatePenerima(field, e.target.value)}
+                    placeholder={placeholder}
+                    className={`flex-1 px-1.5 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black ${isMono ? 'font-mono' : ''}`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {penyerahUserId ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-200 rounded px-3 py-1.5">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                Penandatangan kedua terhubung otomatis: <strong>{penerima.nama || 'Pegawai'}</strong>
+                {penerima.nipp ? ` (NIPP: ${penerima.nipp})` : ''}
+              </span>
+              <span className="font-mono text-[10px] font-semibold bg-white border border-emerald-200 px-2 py-0.5 rounded">
+                User ID: #{penyerahUserId}
+              </span>
+            </div>
+          ) : null}
+
+          {/* 6. PARAGRAF PERNYATAAN (INLINE NAMA UNIT & WILAYAH SESUAI TEMPLATE) */}
+          <div className="pt-4 text-xs text-black leading-7">
+            Dipergunakan untuk alat bantu kerja{' '}
+            <input
+              type="text"
+              value={generalData.nama_unit}
+              onChange={(e) => updateGeneral('nama_unit', e.target.value)}
+              placeholder="<Nama Unit>"
+              className="inline-block w-52 px-1.5 py-0.5 border-b border-red-400 focus:border-black focus:outline-none bg-red-50/30 font-semibold text-black placeholder:text-red-600 placeholder:italic"
+            />{' '}
+            di wilayah{' '}
+            <input
+              type="text"
+              value={generalData.wilayah}
+              onChange={(e) => {
+                updateGeneral('wilayah', e.target.value);
+                updateGeneral('tempat_serah_terima', e.target.value);
+              }}
+              placeholder="<Kantor Pusat/Daop/Divre/Balaiyasa>"
+              className="inline-block w-64 px-1.5 py-0.5 border-b border-red-400 focus:border-black focus:outline-none bg-red-50/30 font-semibold text-black placeholder:text-red-600 placeholder:italic"
+            />{' '}
+            dan selanjutnya barang tersebut menjadi tanggung jawab penerima sepenuhnya serta wajib dirawat dengan penuh tanggung jawab.
+          </div>
+
+          {/* 7. TANDA TANGAN DUA PIHAK */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-6 pb-2 text-center text-xs text-black">
+            <div className="flex flex-col items-center">
+              <div>Yang Menyerahkan</div>
+              <div className="h-20 flex items-center justify-center my-1">
+                {hasServerSignature && serverSignatureUrl ? (
+                  <img src={serverSignatureUrl} alt="Tanda tangan penyerah" className="h-14 mx-auto object-contain" />
+                ) : (
+                  <span className="text-[10px] italic text-slate-400">Dibubuhkan saat Sahkan &amp; Tanda Tangani</span>
+                )}
+              </div>
+              <div className="min-w-[160px] border-b border-black font-bold px-3 pb-0.5">
+                {penyerah.nama || '\u00A0'}
+              </div>
+              <div className="mt-1 font-mono text-[11px]">NIPP. {penyerah.nipp || '-'}</div>
+            </div>
+
+            <div className="flex flex-col items-center">
+              <div>Yang Menerima</div>
+              <div className="h-20 flex items-center justify-center my-1">
+                <span className="text-[10px] italic text-slate-400">Menunggu tanda tangan pihak penerima</span>
+              </div>
+              <div className="min-w-[160px] border-b border-black font-bold px-3 pb-0.5">
+                {penerima.nama || '\u00A0'}
+              </div>
+              <div className="mt-1 font-mono text-[11px]">NIPP. {penerima.nipp || '-'}</div>
+            </div>
+          </div>
+
+          {/* 8. CATATAN KAKI TEMPLATE */}
+          <div className="pt-4 text-xs text-black">
+            *Mohon setelah di tandatangani, BAST dikembalikan ke alamat pengirim
+          </div>
+
+          {/* Catatan Pengantar Opsional (di luar cetak resmi) */}
+          <div className="pt-4 border-t border-dashed border-slate-300 mt-4">
+            <label className="block font-semibold text-[11px] text-slate-600 mb-1">
+              Catatan Pengantar untuk Pihak Penerima (opsional, tidak tercetak pada BAST):
+            </label>
             <textarea
-              rows={5}
+              rows={2}
               value={note}
               maxLength={1000}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Contoh: Mohon ditandatangani pihak penerima"
-              className="w-full flex-1 p-2 bg-slate-50/50 border border-slate-200 rounded text-xs text-black focus:outline-none focus:border-black resize-none"
+              className="w-full p-2 bg-slate-50/50 border border-slate-200 rounded text-xs text-black focus:outline-none focus:border-black resize-none"
             />
-            <p className="text-[10px] text-slate-500 mt-1">
-              Pesan pengantar untuk pihak penandatangan kedua (maks. 1000 karakter).
-            </p>
-          </div>
-
-          <div className="md:col-span-7 flex flex-col text-xs text-black bg-white">
-            <div className="flex items-center justify-end gap-1 font-medium text-xs mb-2">
-              <span>{generalData.tempat_serah_terima || '...'},</span>
-              <span>
-                {generalData.tanggal_serah_terima
-                  ? new Date(generalData.tanggal_serah_terima).toLocaleDateString('id-ID', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })
-                  : '...'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-center">
-              <div className="flex flex-col justify-between p-2 bg-slate-50/60 border border-slate-300 rounded">
-                <div>
-                  <div className="font-bold text-[11px] text-black">Yang Menyerahkan,</div>
-                  <div className="text-[10px] text-slate-600">(Pihak I)</div>
-                </div>
-                <div className="my-5 text-[10px] text-slate-400">
-                  {hasServerSignature && serverSignatureUrl ? (
-                    <img src={serverSignatureUrl} alt="Tanda tangan tersimpan" className="h-12 mx-auto object-contain" />
-                  ) : (
-                    '( ___________________ )'
-                  )}
-                  <div className="mt-1 italic">Dibubuhkan saat “Sahkan &amp; Tanda Tangani”</div>
-                </div>
-                <div className="text-[10px] leading-tight">
-                  <div className="font-bold text-black truncate">{penyerah.nama || 'Nama Penyerah'}</div>
-                  <div className="text-slate-600 truncate">{penyerah.jabatan || '-'}</div>
-                  <div className="text-slate-500 font-mono">NIPP: {penyerah.nipp || '-'}</div>
-                </div>
-              </div>
-
-              <div className="flex flex-col justify-between p-2 bg-slate-50/60 border border-slate-300 rounded">
-                <div>
-                  <div className="font-bold text-[11px] text-black">Yang Menerima,</div>
-                  <div className="text-[10px] text-slate-600">(Pihak II)</div>
-                </div>
-                <div className="my-5 text-slate-400 text-xs">( ___________________ )</div>
-                <div className="text-[10px] leading-tight">
-                  <div className="font-bold text-black truncate">{penerima.nama || 'Nama Penerima'}</div>
-                  <div className="text-slate-600 truncate">{penerima.jabatan || '-'}</div>
-                  <div className="text-slate-500 font-mono">NIPP: {penerima.nipp || '-'}</div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 

@@ -373,6 +373,13 @@ export const api = {
     )
   },
 
+  async downloadDocumentTemplateDocx(type, filename) {
+    return downloadFileFromEndpoint(
+      `/documents/template-docx?type=${encodeURIComponent(type)}`,
+      filename || `template-${type}.docx`
+    )
+  },
+
   async importDocument({ type, file, previewOnly = false, save = false, parentId = null }) {
     const formData = new FormData()
     formData.append('type', type)

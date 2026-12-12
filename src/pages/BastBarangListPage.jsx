@@ -24,7 +24,6 @@ import {
   Layers,
 } from 'lucide-react';
 import { api } from '../services/api';
-import DocumentImportActions from '../components/DocumentImportActions';
 import ModuleTabHeader from '../components/ModuleTabHeader';
 
 // Foto lokomotif untuk banner header (letakkan file di folder public/images/)
@@ -107,6 +106,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
   const [statusFilter, setStatusFilter] = useState('all');
   const [unitFilter, setUnitFilter] = useState('all');
   const [actionNotice, setActionNotice] = useState(null);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
   // Multi-select approved permohonan to merge into a single Berita Acara
   const [selectedPermohonanIds, setSelectedPermohonanIds] = useState([]);
@@ -333,6 +333,21 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
     navigate(`/bast-barang/${doc.id}`);
   };
 
+  const handleDownloadBackendTemplate = async () => {
+    setIsDownloadingTemplate(true);
+    try {
+      await api.downloadDocumentTemplateDocx(
+        'ho01',
+        'Template-HO01-Berita-Acara-Serah-Terima-Barang.docx'
+      );
+      showToast('Template Berita Acara Serah Terima Barang (HO-01) (.docx) berhasil diunduh.');
+    } catch (err) {
+      alert(err?.message || 'Gagal mengunduh template HO-01 dari backend.');
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
+
   // ---- Kelas bersama (tampilan) ----
   const btnOutline =
     'inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-[#0b2046] hover:bg-slate-50 transition-colors shadow-xs cursor-pointer disabled:opacity-60';
@@ -364,43 +379,34 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
       )}
 
       {/* Header dengan foto kereta */}
-      <div className="relative rounded-2xl overflow-hidden bg-brown border border-slate-100 min-h-[180px]">
+      <div className="relative rounded-2xl overflow-hidden bg-white border border-slate-100 min-h-[180px] flex items-center">
         <TrainBanner />
-        <div className="relative px-6 py-7 sm:py-9 max-w-[600px]">
-          <div className="flex items-center gap-3">
-            <span className="w-1.5 h-9 rounded-full bg-[#f05a22] shrink-0" />
-            <h1 className="text-[28px] leading-tight font-extrabold text-[#0b2046] tracking-tight">
-              HO-01: BAST Barang
+        <div className="relative px-6 py-7 sm:py-8 max-w-[540px]">
+          <div className="flex items-stretch gap-3">
+            <span className="w-1.5 rounded-full bg-[#f05a22] shrink-0" />
+            <h1 className="text-2xl sm:text-[26px] leading-snug font-extrabold text-[#0b2046] tracking-tight">
+              Berita Acara Serah Terima Barang
             </h1>
           </div>
-          <p className="text-[13px] leading-relaxed text-slate-500 mt-2.5 pl-[18px]">
+          <p className="text-[13px] leading-relaxed text-slate-500 mt-2.5 pl-[18px] max-w-[460px]">
             {activeTab === 'permohonan'
-              ? 'Daftar BAST Barang (HO-01) yang belum selesai disetujui oleh semua verifikator.'
-              : 'Daftar Arsip BAST Barang (HO-01) yang telah disetujui penuh oleh semua verifikator. Centang beberapa dokumen untuk digabung ke satu Berita Acara.'}
+              ? 'Daftar Berita Acara Serah Terima Barang (HO-01) yang belum selesai disetujui oleh semua verifikator.'
+              : 'Daftar Arsip Berita Acara Serah Terima Barang (HO-01) yang telah disetujui penuh oleh semua verifikator. Centang beberapa dokumen untuk digabung ke satu Berita Acara.'}
           </p>
         </div>
       </div>
 
       {/* Baris tombol aksi (rata kanan) */}
       <div className="flex flex-wrap items-center justify-end gap-2.5 -mt-2">
-        <DocumentImportActions
-          type="ho01"
-          mode="list"
-          onDraftCreated={(doc) => {
-            if (doc?.id) {
-              navigate(`/bast-barang/${doc.id}/edit`);
-            } else {
-              fetchDocs();
-            }
-          }}
-        />
         <button
           type="button"
-          onClick={() => alert('Fitur Ekspor XLS/PDF Berita Acara Serah Terima sedang disiapkan.')}
+          onClick={handleDownloadBackendTemplate}
+          disabled={isDownloadingTemplate}
+          title="Unduh Template Resmi Word (.docx) Berita Acara Serah Terima Barang (HO-01)"
           className={btnOutline}
         >
-          <Download className="w-4 h-4 text-slate-600" />
-          <span>Ekspor Data</span>
+          <Download className={`w-4 h-4 text-slate-600 ${isDownloadingTemplate ? 'animate-bounce' : ''}`} />
+          <span>{isDownloadingTemplate ? 'Mengunduh...' : 'Unduh Template'}</span>
         </button>
         <button
           type="button"
