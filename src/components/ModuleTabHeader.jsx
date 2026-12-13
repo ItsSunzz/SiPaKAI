@@ -50,7 +50,7 @@ export default function ModuleTabHeader({
                 activeTab === 'permohonan' ? 'text-orange-400' : 'text-slate-400'
               }`}
             />
-            <span>Tab 1: {permohonanLabel}</span>
+            <span>{permohonanLabel}</span>
             <span
               className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                 activeTab === 'permohonan'
@@ -78,7 +78,7 @@ export default function ModuleTabHeader({
                 activeTab === 'arsip' ? 'text-emerald-400' : 'text-slate-400'
               }`}
             />
-            <span>Tab 2: {arsipLabel}</span>
+            <span>{arsipLabel}</span>
             <span
               className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                 activeTab === 'arsip'

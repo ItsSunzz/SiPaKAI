@@ -13,7 +13,7 @@ import PemusnahanReviewPage from './pages/PemusnahanReviewPage'
 import PengaturanPage from './pages/PengaturanPage'
 import BastBarangListPage from './pages/BastBarangListPage'
 import BastBarangFormPage from './pages/BastBarangFormPage'
-import BastPreviewPage from './pages/BastPreviewPage'
+import BastBarangPreviewPage from './pages/BastBarangPreviewPage'
 import BastAplikasiListPage from './pages/BastAplikasiListPage'
 import BastAplikasiFormPage from './pages/BastAplikasiFormPage'
 import BastAplikasiPreviewPage from './pages/BastAplikasiPreviewPage'
@@ -457,21 +457,21 @@ function AppContent() {
           <Route path="bast-barang/create" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast-barang/:id/edit" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast-barang/:id/revisi" element={<BastBarangFormPage user={userProfile} />} />
-          <Route path="bast-barang/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
-          <Route path="bast-barang/:id/review" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="bast-barang/:id" element={<BastBarangPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="bast-barang/:id/review" element={<BastBarangPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast/barang" element={<BastBarangListPage user={userProfile} />} />
           <Route path="bast/barang/create" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast/barang/:id/edit" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast/barang/:id/revisi" element={<BastBarangFormPage user={userProfile} />} />
-          <Route path="bast/barang/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="bast/barang/:id" element={<BastBarangPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
 
           {/* Alias pengetikan dengan spasi untuk BAST Barang */}
           <Route path="bast barang" element={<BastBarangListPage user={userProfile} />} />
           <Route path="bast%20barang" element={<BastBarangListPage user={userProfile} />} />
           <Route path="bast barang/create" element={<BastBarangFormPage user={userProfile} />} />
           <Route path="bast%20barang/create" element={<BastBarangFormPage user={userProfile} />} />
-          <Route path="bast barang/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
-          <Route path="bast%20barang/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="bast barang/:id" element={<BastBarangPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="bast%20barang/:id" element={<BastBarangPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
 
           {/* BAST Aplikasi (HO-02) */}
           <Route path="bast-aplikasi" element={<BastAplikasiListPage user={userProfile} />} />
@@ -497,7 +497,7 @@ function AppContent() {
           <Route path="bast aplikasi/:id/review" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="bast%20aplikasi/:id/review" element={<BastAplikasiPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
 
-          <Route path="bast/:id" element={<BastPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
+          <Route path="bast/:id" element={<BastBarangPreviewPage user={userProfile} onDocumentUpdated={loadDocuments} />} />
           <Route path="pengguna" element={<PenggunaPage user={userProfile} />} />
           <Route path="log-aktivitas" element={<LogAktivitasPage user={userProfile} />} />
           <Route path="laporan-buku-tamu" element={<LaporanBukuTamuPage user={userProfile} />} />

@@ -17,11 +17,16 @@ import {
   PenTool,
   ShieldCheck,
   Edit3,
-  Layers,
+  ChevronDown,
 } from 'lucide-react';
 import { api } from '../services/api';
-import DocumentImportActions from '../components/DocumentImportActions';
 import ModuleTabHeader from '../components/ModuleTabHeader';
+import {
+  ModuleListBanner,
+  ModuleActionBar,
+  ModuleStatCards,
+  downloadBackendPdfTemplate,
+} from '../components/ModuleListHeader';
 
 // Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
 const isFullyApprovedDoc = (doc) => {
@@ -65,6 +70,22 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
   const [statusFilter, setStatusFilter] = useState('all');
   const [businessAreaFilter, setBusinessAreaFilter] = useState('all');
   const [actionNotice, setActionNotice] = useState(null);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+
+  const handleDownloadTemplate = async () => {
+    setIsDownloadingTemplate(true);
+    try {
+      await api.downloadDocumentTemplateDocx(
+        'ho02',
+        'Template-HO02-Berita-Acara-Serah-Terima-User-Aplikasi.doc'
+      );
+      showToast('Template Berita Acara Serah Terima User Aplikasi (HO-02) (.doc) berhasil diunduh.');
+    } catch (err) {
+      alert(err?.message || 'Gagal mengunduh template dari backend.');
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
 
   // Multi-select approved permohonan to merge into a single Berita Acara
   const [selectedPermohonanIds, setSelectedPermohonanIds] = useState([]);
@@ -133,7 +154,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
         setDocuments([]);
       }
     } catch (e) {
-      console.error('Gagal memuat dokumen BAST Aplikasi HO-02 dari backend:', e);
+      console.error('Gagal memuat dokumen BAST Aplikasi dari backend:', e);
       setDocuments([]);
     } finally {
       setIsLoading(false);
@@ -239,69 +260,36 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
         </div>
       )}
 
-      {/* Header (Uniform with other modules) */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0b2046] flex items-center gap-3">
-            Serah Terima (BAST) User Aplikasi
-            <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-xs font-semibold rounded-md border border-blue-200">
-              {activeTab === 'permohonan'
-                ? 'HO-02 • DAFTAR BAST USER APLIKASI'
-                : 'HO-02 • DAFTAR ARSIP BAST USER APLIKASI'}
-            </span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            {activeTab === 'permohonan'
-              ? 'Tab 1: Daftar BAST User Aplikasi (HO-02) yang belum selesai disetujui oleh semua verifikator.'
-              : 'Tab 2: Daftar Arsip BAST User Aplikasi (HO-02) yang telah disetujui penuh oleh semua verifikator. Centang beberapa dokumen untuk digabung ke satu Berita Acara.'}
-          </p>
-        </div>
+      {/* Header dengan foto kereta */}
+      <ModuleListBanner
+        title="Berita Acara Serah Terima User Aplikasi"
+        description={
+          activeTab === 'permohonan'
+            ? 'Daftar Berita Acara Serah Terima User Aplikasi yang belum selesai disetujui oleh semua verifikator.'
+            : 'Daftar Arsip Berita Acara Serah Terima User Aplikasi yang telah disetujui penuh oleh semua verifikator.'
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <DocumentImportActions
-            type="ho02"
-            mode="list"
-            onDraftCreated={(doc) => {
-              if (doc?.id) {
-                navigate(`/bast-aplikasi/${doc.id}/edit`);
-              } else {
-                loadDocuments();
-              }
-            }}
-          />
-          <button
-            type="button"
-            onClick={loadDocuments}
-            disabled={isLoading}
-            className="flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold hover:bg-slate-50 text-slate-700 transition-colors shadow-2xs cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-slate-500 ${
-                isLoading ? 'animate-spin text-blue-600' : ''
-              }`}
-            />
-            <span>Segarkan</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              navigate(
-                activeTab === 'arsip'
-                  ? '/bast-aplikasi/create?mode=ba'
-                  : '/bast-aplikasi/create'
-              )
-            }
-            className="flex items-center gap-2 px-4 py-2 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-xl text-xs font-bold transition-colors shadow-xs cursor-pointer"
-          >
-            <FilePlus className="w-4 h-4" />
-            <span>
-              {activeTab === 'permohonan'
-                ? 'Buat Permohonan Baru [HO-02]'
-                : 'Buat Berita Acara User Aplikasi [HO-02]'}
-            </span>
-          </button>
-        </div>
-      </div>
+      {/* Baris tombol aksi (rata kanan) */}
+      <ModuleActionBar
+        onDownloadTemplate={handleDownloadTemplate}
+        isDownloadingTemplate={isDownloadingTemplate}
+        downloadTitle="Unduh Template Resmi Word (.doc) Berita Acara Serah Terima User Aplikasi (HO-02)"
+        onRefresh={loadDocuments}
+        isLoading={isLoading}
+        onCreate={() =>
+          navigate(
+            activeTab === 'arsip'
+              ? '/bast-aplikasi/create?mode=ba'
+              : '/bast-aplikasi/create'
+          )
+        }
+        createLabel={
+          activeTab === 'permohonan'
+            ? 'Buat Permohonan Baru'
+            : 'Buat Berita Acara User Aplikasi'
+        }
+      />
 
       {/* Unified Two-Tab Navigation Header */}
       <ModuleTabHeader
@@ -312,125 +300,36 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
         }}
         permohonanCount={permohonanInProgressDocs.length}
         arsipCount={arsipApprovedDocs.length}
-        approvedPermohonanCount={arsipApprovedDocs.length}
-        selectedApprovedCount={selectedPermohonanIds.length}
-        onCreateMergedBa={handleCreateMergedBeritaAcara}
-        onClearSelection={() => setSelectedPermohonanIds([])}
-        moduleName="BAST User Aplikasi (HO-02)"
+        moduleName="BAST User Aplikasi"
         permohonanLabel="Daftar BAST User Aplikasi"
         arsipLabel="Daftar Arsip BAST User Aplikasi"
       />
 
-      {/* 4 Summary Cards (Uniform across modules) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div
-          onClick={() => {
-            setStatusFilter('all');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all' && activeTab === 'permohonan'
-              ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Total Dokumen
-            </p>
-            <FileText className="w-5 h-5 text-slate-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-[#0b2046]">{totalCount}</h3>
-            <span className="text-xs text-slate-500 font-medium">
-              Berkas HO-02
-            </span>
-          </div>
-        </div>
-
-        <div
-          onClick={() => {
-            setActiveTab('permohonan');
-            setStatusFilter('in_review');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            activeTab === 'permohonan' && statusFilter === 'in_review'
-              ? 'border-orange-500 ring-1 ring-orange-500/30'
-              : 'border-orange-200 hover:border-orange-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">
-              Menunggu Persetujuan / TTD
-            </p>
-            <div className="w-6 h-6 rounded-full bg-orange-100 flex items-center justify-center">
-              <Clock className="w-3.5 h-3.5 text-orange-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-orange-600">{pendingCount}</h3>
-            <span className="text-xs text-orange-700/80 font-medium">
-              Tab Permohonan
-            </span>
-          </div>
-        </div>
-
-        <div
-          onClick={() => {
+      {/* 4 Summary Cards */}
+      <ModuleStatCards
+        totalCount={totalCount}
+        pendingCount={pendingCount}
+        approvedCount={approvedCount}
+        rejectedCount={rejectedCount}
+        activeTab={activeTab}
+        statusFilter={statusFilter}
+        onSelectCard={(key) => {
+          if (key === 'approved') {
             setActiveTab('arsip');
             setStatusFilter('all');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            activeTab === 'arsip'
-              ? 'border-emerald-500 ring-1 ring-emerald-500/30'
-              : 'border-emerald-200 hover:border-emerald-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              Disetujui / Arsip
-            </p>
-            <CheckCircle className="w-5 h-5 text-emerald-500" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-emerald-600">
-              {approvedCount}
-            </h3>
-            <span className="text-xs text-emerald-700/80 font-medium">
-              Tab Arsip
-            </span>
-          </div>
-        </div>
-
-        <div
-          onClick={() => {
+          } else if (key === 'all') {
+            setStatusFilter('all');
+          } else {
             setActiveTab('permohonan');
-            setStatusFilter('rejected');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            activeTab === 'permohonan' && statusFilter === 'rejected'
-              ? 'border-rose-500 ring-1 ring-rose-500/30'
-              : 'border-rose-200 hover:border-rose-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-rose-700 uppercase tracking-wider">
-              Ditolak / Revisi
-            </p>
-            <XCircle className="w-5 h-5 text-rose-500" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-rose-600">{rejectedCount}</h3>
-            <span className="text-xs text-rose-700/80 font-medium">
-              Tab Permohonan
-            </span>
-          </div>
-        </div>
-      </div>
+            setStatusFilter(key);
+          }
+        }}
+      />
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap gap-4 items-center">
+      <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[260px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
@@ -438,18 +337,18 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
             placeholder={
               activeTab === 'permohonan'
                 ? 'Cari No. Permohonan, No. Ref, Nama Pegawai, NIPP, atau Aplikasi...'
-                : 'Cari No. Berita Acara, Referensi Gabungan, atau Akun Aplikasi...'
+                : 'Cari No. Berita Acara, Referensi, atau Akun Aplikasi...'
             }
-            className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#f05a22]"
+            className="w-full h-11 pl-11 pr-4 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {activeTab === 'permohonan' && (
+        {activeTab === 'permohonan' && (
+          <div className="relative">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
+              className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[200px]"
             >
               <option value="all">Semua Status Proses</option>
               <option value="draft">
@@ -458,12 +357,15 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
               <option value="in_review">Menunggu Persetujuan / TTD</option>
               <option value="rejected">Ditolak / Revisi</option>
             </select>
-          )}
+            <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        )}
 
+        <div className="relative">
           <select
             value={businessAreaFilter}
             onChange={(e) => setBusinessAreaFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
+            className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[190px]"
           >
             <option value="all">Semua Business Area</option>
             <option value="BA-0100">BA-0100 (Kantor Pusat)</option>
@@ -471,6 +373,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
             <option value="BA-0600">BA-0600 (Daop 6 Yogyakarta)</option>
             <option value="BA-0800">BA-0800 (Daop 8 Surabaya)</option>
           </select>
+          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
         {(searchQuery ||
@@ -483,7 +386,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
               setStatusFilter('all');
               setBusinessAreaFilter('all');
             }}
-            className="text-xs text-rose-600 hover:text-rose-800 font-bold ml-auto cursor-pointer"
+            className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
             Reset Filter
           </button>
@@ -491,18 +394,10 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
       </div>
 
       {/* Main Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_2px_10px_rgba(11,32,70,0.05)] overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[940px]">
-          <thead>
-            <tr className="bg-slate-50 text-slate-600 uppercase tracking-wider text-[11px] font-bold border-b border-slate-200">
-              {activeTab === 'arsip' && (
-                <th
-                  className="py-3.5 px-4 w-10 text-center"
-                  title="Pilih dokumen arsip yang telah disetujui untuk digabung ke Berita Acara"
-                >
-                  GABUNG BA
-                </th>
-              )}
+          <thead className="bg-[#eef2f7] border-b border-slate-200 text-[11px] uppercase text-slate-600 font-bold tracking-wide">
+            <tr>
               <th className="py-3.5 px-4 w-12 text-center">NO</th>
               <th className="py-3.5 px-4">
                 {activeTab === 'permohonan'
@@ -521,7 +416,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
             {isLoading ? (
               <tr>
                 <td
-                  colSpan={activeTab === 'arsip' ? 9 : 8}
+                  colSpan={8}
                   className="py-12 text-center text-slate-400"
                 >
                   <div className="flex items-center justify-center gap-2">
@@ -533,7 +428,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
             ) : filteredDocs.length === 0 ? (
               <tr>
                 <td
-                  colSpan={activeTab === 'arsip' ? 9 : 8}
+                  colSpan={8}
                   className="py-12 text-center text-slate-400"
                 >
                   <AlertCircle className="w-6 h-6 mx-auto text-slate-300 mb-1" />
@@ -553,34 +448,12 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
                 const isDraft = status === 'draft' || status === 'draf';
                 const isRejected =
                   status === 'rejected' || status === 'ditolak';
-                const isSelectedForBa = selectedPermohonanIds.includes(doc.id);
 
                 return (
                   <tr
                     key={doc.id}
-                    className={`transition-colors ${
-                      isSelectedForBa
-                        ? 'bg-orange-50/60 hover:bg-orange-50'
-                        : 'hover:bg-slate-50/70'
-                    }`}
+                    className="transition-colors hover:bg-slate-50/70"
                   >
-                    {activeTab === 'arsip' && (
-                      <td className="py-3.5 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => toggleSelectPermohonan(doc.id)}
-                          className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
-                          title="Centang untuk menggabungkan dokumen ini ke dalam satu Berita Acara"
-                        >
-                          {isSelectedForBa ? (
-                            <CheckSquare className="w-4 h-4 text-[#f05a22]" />
-                          ) : (
-                            <Square className="w-4 h-4" />
-                          )}
-                        </button>
-                      </td>
-                    )}
-
                     <td className="py-3.5 px-4 text-center font-medium text-slate-400">
                       {idx + 1}
                     </td>
@@ -709,23 +582,6 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
 
                     <td className="py-3.5 px-4 text-center">
                       <div className="inline-flex items-center gap-1.5">
-                        {activeTab === 'arsip' && isApproved && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              navigate(
-                                `/bast-aplikasi/create?mode=ba&merge_ids=${doc.id}`,
-                                { state: { mergedDocs: [doc] } }
-                              )
-                            }
-                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-all cursor-pointer"
-                            title="Gabung ke Berita Acara"
-                            aria-label="Gabung ke Berita Acara"
-                          >
-                            <Layers className="w-4 h-4" />
-                          </button>
-                        )}
-
                         <button
                           type="button"
                           onClick={() => {

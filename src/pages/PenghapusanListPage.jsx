@@ -20,10 +20,16 @@ import {
   Edit3,
   Layers,
   RotateCcw,
+  ChevronDown,
 } from 'lucide-react';
 import { api } from '../services/api';
-import DocumentImportActions from '../components/DocumentImportActions';
 import ModuleTabHeader from '../components/ModuleTabHeader';
+import {
+  ModuleListBanner,
+  ModuleActionBar,
+  ModuleStatCards,
+  downloadBackendPdfTemplate,
+} from '../components/ModuleListHeader';
 
 // Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
 const isFullyApprovedDoc = (doc) => {
@@ -65,6 +71,22 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
   const [statusFilter, setStatusFilter] = useState('all');
   const [unitFilter, setUnitFilter] = useState('all');
   const [actionNotice, setActionNotice] = useState(null);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+
+  const handleDownloadTemplate = async () => {
+    setIsDownloadingTemplate(true);
+    try {
+      await api.downloadDocumentTemplateDocx(
+        'dsp03',
+        'Template-DSP03-Penghapusan-Aset-TI.docx'
+      );
+      showToast('Template Penghapusan Aset TI (DSP-03) (.docx) berhasil diunduh.');
+    } catch (err) {
+      alert(err?.message || 'Gagal mengunduh template DSP-03 dari backend.');
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
 
   // Multi-select approved DSP-02 to merge into a single DSP-03 Penghapusan Aset
   const [selectedPermohonanIds, setSelectedPermohonanIds] = useState([]);
@@ -496,54 +518,26 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0b2046] flex items-center gap-3">
-            Penghapusan Aset Teknologi Informasi
-            <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-xs font-semibold rounded-md border border-blue-200">
-              DSP-03 &bull; FR.SM/TI/015.007/10-2020
-            </span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            {activeTab === 'permohonan'
-              ? 'Tab 1: Daftar Penghapusan Aset TI — menampilkan pengajuan Penghapusan Aset TI (DSP-03) yang belum selesai disetujui semua verifikator serta daftar Berita Acara Pemusnahan (DSP-02 Approved) siap ditarik.'
-              : 'Tab 2: Daftar Arsip Penghapusan Aset TI — menampilkan dokumen Penghapusan Aset TI (DSP-03) yang telah disetujui penuh oleh semua verifikator.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <DocumentImportActions
-            type="dsp03"
-            mode="list"
-            onDraftCreated={(doc) => {
-              fetchAllData();
-              const newId = doc?.id || doc?.document?.id;
-              if (newId) navigate(`/penghapusan/${newId}`);
-            }}
-          />
-          <button
-            type="button"
-            onClick={fetchAllData}
-            disabled={isLoading}
-            className="flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold hover:bg-slate-50 text-slate-700 transition-colors shadow-2xs cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-slate-500 ${
-                isLoading ? 'animate-spin text-blue-600' : ''
-              }`}
-            />
-            <span>Segarkan</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/penghapusan/create')}
-            className="flex items-center gap-2 px-4 py-2 bg-[#f05a22] hover:bg-[#d94a18] text-white rounded-xl text-xs font-bold transition-colors shadow-xs cursor-pointer"
-          >
-            <FilePlus className="w-4 h-4" />
-            <span>Buat Formulir Penghapusan [DSP-03]</span>
-          </button>
-        </div>
-      </div>
+      {/* Header dengan foto kereta */}
+      <ModuleListBanner
+        title="Penghapusan Aset Teknologi Informasi"
+        description={
+          activeTab === 'permohonan'
+            ? 'Daftar Penghapusan Aset TI (DSP-03) yang belum selesai disetujui semua verifikator serta daftar Berita Acara Pemusnahan (DSP-02 Approved) siap ditarik.'
+            : 'Daftar Arsip Penghapusan Aset TI (DSP-03) yang telah disetujui penuh oleh semua verifikator.'
+        }
+      />
+
+      {/* Baris tombol aksi (rata kanan) */}
+      <ModuleActionBar
+        onDownloadTemplate={handleDownloadTemplate}
+        isDownloadingTemplate={isDownloadingTemplate}
+        downloadTitle="Unduh Template Resmi Word (.docx) Penghapusan Aset TI (DSP-03)"
+        onRefresh={fetchAllData}
+        isLoading={isLoading}
+        onCreate={() => navigate('/penghapusan/create')}
+        createLabel="Buat Formulir Penghapusan"
+      />
 
       {/* Unified Two-Tab Header */}
       <ModuleTabHeader
@@ -565,104 +559,31 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         mergeSubmitLabel="Buat 1 Penghapusan Aset Gabungan"
       />
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div
-          onClick={() => setStatusFilter('all')}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            statusFilter === 'all' && activeTab === 'permohonan'
-              ? 'border-[#0b2046] ring-1 ring-[#0b2046]/30'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Total Penghapusan
-            </p>
-            <FileText className="w-5 h-5 text-slate-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-[#0b2046]">{totalCount}</h3>
-            <span className="text-xs text-slate-500 font-medium">Berkas DSP-03</span>
-          </div>
-        </div>
-
-        <div
-          onClick={() => {
-            setActiveTab('permohonan');
-            setStatusFilter('in_review');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            activeTab === 'permohonan' && statusFilter === 'in_review'
-              ? 'border-orange-500 ring-1 ring-orange-500/30'
-              : 'border-orange-200 hover:border-orange-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-orange-700 uppercase tracking-wider">
-              Menunggu Persetujuan
-            </p>
-            <div className="w-6 h-6 rounded-full bg-orange-100 flex items-center justify-center">
-              <Clock className="w-3.5 h-3.5 text-orange-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-orange-600">{pendingCount}</h3>
-            <span className="text-xs text-orange-700/80 font-medium">Tab Permohonan</span>
-          </div>
-        </div>
-
-        <div
-          onClick={() => {
+      {/* 4 Summary Cards */}
+      <ModuleStatCards
+        totalCount={totalCount}
+        pendingCount={pendingCount}
+        approvedCount={approvedCount}
+        rejectedCount={rejectedCount}
+        activeTab={activeTab}
+        statusFilter={statusFilter}
+        onSelectCard={(key) => {
+          if (key === 'approved') {
             setActiveTab('arsip');
             setStatusFilter('all');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            activeTab === 'arsip'
-              ? 'border-emerald-500 ring-1 ring-emerald-500/30'
-              : 'border-emerald-200 hover:border-emerald-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              Disetujui / Arsip
-            </p>
-            <CheckCircle className="w-5 h-5 text-emerald-500" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-emerald-600">{approvedCount}</h3>
-            <span className="text-xs text-emerald-700/80 font-medium">Tab Arsip (Sah)</span>
-          </div>
-        </div>
-
-        <div
-          onClick={() => {
+          } else if (key === 'all') {
+            setStatusFilter('all');
+          } else {
             setActiveTab('permohonan');
-            setStatusFilter('rejected');
-          }}
-          className={`bg-white p-5 rounded-xl border transition-all cursor-pointer shadow-xs ${
-            activeTab === 'permohonan' && statusFilter === 'rejected'
-              ? 'border-rose-500 ring-1 ring-rose-500/30'
-              : 'border-rose-200 hover:border-rose-300'
-          }`}
-        >
-          <div className="flex justify-between items-start">
-            <p className="text-xs font-bold text-rose-700 uppercase tracking-wider">
-              Ditolak / Revisi
-            </p>
-            <XCircle className="w-5 h-5 text-rose-500" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <h3 className="text-3xl font-black text-rose-600">{rejectedCount}</h3>
-            <span className="text-xs text-rose-700/80 font-medium">Perlu Revisi</span>
-          </div>
-        </div>
-      </div>
+            setStatusFilter(key);
+          }
+        }}
+      />
 
       {/* Filters Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-4 items-center shadow-xs">
+      <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[260px]">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
@@ -672,17 +593,17 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                 ? 'Cari No. Penghapusan DSP-03, Berita Acara DSP-02 Approved, atau Aset...'
                 : 'Cari Arsip Penghapusan Aset (DSP-03) yang telah disetujui...'
             }
-            className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-[#f05a22]"
+            className="w-full h-11 pl-11 pr-4 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15"
           />
         </div>
-        <div className="flex flex-wrap gap-3">
-          {activeTab === 'permohonan' && (
+        {activeTab === 'permohonan' && (
+          <div className="relative">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
+              className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[200px]"
             >
-              <option value="all">Semua Status Dalam Proses</option>
+              <option value="all">Semua Status Proses</option>
               <option value="draft">
                 Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
               </option>
@@ -691,12 +612,14 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                 Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
               </option>
             </select>
-          )}
-
+            <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        )}
+        <div className="relative">
           <select
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-[#f05a22]"
+            className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[190px]"
           >
             <option value="all">Semua Wilayah / Lokasi</option>
             <option value="Bandung">Kantor Pusat Bandung</option>
@@ -705,6 +628,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
             <option value="DAOP 6">DAOP 6 Yogyakarta</option>
             <option value="DAOP 8">DAOP 8 Surabaya</option>
           </select>
+          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
         {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
           <button
@@ -714,7 +638,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
               setStatusFilter('all');
               setUnitFilter('all');
             }}
-            className="text-xs text-rose-600 hover:text-rose-800 font-bold ml-auto cursor-pointer"
+            className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
             Reset Filter
           </button>
@@ -855,8 +779,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
       )}
 
       {/* MAIN TABLE: DSP-03 (Tab 1: Dalam Proses Verifikasi | Tab 2: Arsip Disetujui Semua Verifikator) */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
-        <div className="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto shadow-[0_2px_10px_rgba(11,32,70,0.05)]">
+        <div className="px-5 py-3.5 bg-[#eef2f7]/60 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-xs font-extrabold text-[#0b2046] uppercase tracking-wider">
             {activeTab === 'permohonan'
               ? `Pengajuan Penghapusan Aset (DSP-03) Dalam Proses Verifikasi (${filteredDocuments.length})`
@@ -865,8 +789,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         </div>
 
         <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[900px]">
-          <thead>
-            <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+          <thead className="bg-[#eef2f7] border-b border-slate-200 text-[11px] uppercase text-slate-600 font-bold tracking-wide">
+            <tr>
               <th className="px-4 py-3.5 w-12 text-center">NO</th>
               <th className="px-5 py-3.5">NOMOR PENGHAPUSAN ASET (DSP-03)</th>
               <th className="px-5 py-3.5">TIPE DOKUMEN</th>

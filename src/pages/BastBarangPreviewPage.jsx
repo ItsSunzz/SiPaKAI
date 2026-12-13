@@ -31,7 +31,7 @@ import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
 import DocumentDetailTabs from '../components/DocumentDetailTabs';
 
-export default function BastPreviewPage({ user, onDocumentUpdated }) {
+export default function BastBarangPreviewPage({ user, onDocumentUpdated }) {
   const { id } = useParams();
   const navigate = useNavigate();
 

@@ -87,11 +87,11 @@ export default function BastAplikasiFormPage({ user }) {
       no_dokumen: 'FR.SM/TI/011.002/10-2020',
       tanggal_terbit: '12 Oktober 2020',
       versi: '02-2020',
-      halaman: '1 dari 2',
+      halaman: '1 dari 1',
       judul: 'FORMULIR BERITA ACARA SERAH TERIMA USER APLIKASI',
-      no_ref: `REF/TI-KAI/${now.getMonth() + 1}/${now.getFullYear()}/${Math.floor(100 + Math.random() * 900)}`,
+      no_ref: '',
       tanggal_ref: now.toISOString().split('T')[0],
-      business_area: 'BA-0100',
+      business_area: 'B060',
       hari_pelaksanaan: now.toLocaleDateString('id-ID', { weekday: 'long' }),
       tanggal_pelaksanaan: now.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }),
       kota_pengesahan: 'Bandung',
@@ -793,121 +793,168 @@ export default function BastAplikasiFormPage({ user }) {
 
       {/* === SHEET KERTAS FORMULIR RESMI KAI (FR.SM/TI/011.002) === */}
       <div className="w-full bg-white border border-slate-300 shadow-md p-6 sm:p-10 font-sans text-slate-900 rounded-none md:rounded-lg">
-        {/* 1. KOP DOKUMEN */}
-        <div className="border border-black">
-          <div className="grid grid-cols-12 border-b border-black">
-            <div className="col-span-3 border-r border-black p-3 flex items-center justify-center bg-white">
-              <img
-                src="/images/kai_logo.png"
-                alt="Logo PT Kereta Api Indonesia (Persero)"
-                className="h-10 sm:h-12 w-auto object-contain"
-              />
-            </div>
-            <div className="col-span-5 border-r border-black p-3 text-center flex flex-col justify-center bg-white">
-              <div className="font-extrabold text-xs sm:text-sm tracking-wider text-black uppercase">
-                PT KERETA API INDONESIA (PERSERO)
-              </div>
-              <div className="font-bold text-xs tracking-wider text-black uppercase mt-0.5">SISTEM INFORMASI</div>
-            </div>
-            <div className="col-span-4 p-0 bg-white text-[11px] leading-tight">
-              <table className="w-full h-full border-collapse">
-                <tbody>
-                  {metaRows.map(([label, field, extra], i) => (
-                    <tr key={field} className={i < metaRows.length - 1 ? 'border-b border-black' : ''}>
-                      <td className="w-24 px-2 py-1 font-semibold border-r border-black text-black">{label}</td>
-                      <td className="px-2 py-0.5 text-black">
-                        <input
-                          type="text"
-                          value={docMeta[field]}
-                          onChange={(e) => updateMeta(field, e.target.value)}
-                          aria-label={label}
-                          className={`w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5 ${extra}`}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {/* 1. KOP DOKUMEN RESMI KAI (4-ROW GRID SESUAI FR.SM/TI/011.002/10-2020) */}
+        <table className="w-full border-collapse border border-black text-black">
+          <tbody>
+            <tr>
+              <td rowSpan={2} className="w-[21%] border-r border-b border-black p-2.5 text-center align-middle bg-white">
+                <img
+                  src="/images/kai_logo.png"
+                  alt="Logo PT Kereta Api Indonesia (Persero)"
+                  className="h-10 sm:h-11 w-auto object-contain mx-auto"
+                />
+              </td>
+              <td rowSpan={2} className="w-[43%] border-r border-b border-black p-2.5 text-center align-middle bg-white">
+                <div className="font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase leading-tight">
+                  PT KERETA API INDONESIA
+                </div>
+                <div className="font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase leading-tight">
+                  (PERSERO)
+                </div>
+                <div className="font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase leading-tight">
+                  SISTEM INFORMASI
+                </div>
+              </td>
+              <td className="w-[14%] border-b border-black px-2 py-1 text-[11px] font-medium whitespace-nowrap">Nomor</td>
+              <td className="w-[22%] border-b border-black px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={docMeta.no_dokumen}
+                    onChange={(e) => updateMeta('no_dokumen', e.target.value)}
+                    aria-label="Nomor"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] font-mono px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td className="border-b border-black px-2 py-1 text-[11px] font-medium whitespace-nowrap">Tanggal Terbit</td>
+              <td className="border-b border-black px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={docMeta.tanggal_terbit}
+                    onChange={(e) => updateMeta('tanggal_terbit', e.target.value)}
+                    aria-label="Tanggal Terbit"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td rowSpan={2} className="border-r border-black p-2 text-center align-middle bg-white">
+                <span className="inline-block border-2 border-red-600 text-red-600 font-extrabold text-xs px-4 py-1 tracking-wider uppercase">
+                  RAHASIA
+                </span>
+              </td>
+              <td rowSpan={2} className="border-r border-black p-2 text-center align-middle bg-white">
+                <input
+                  type="text"
+                  value={docMeta.judul}
+                  onChange={(e) => updateMeta('judul', e.target.value)}
+                  aria-label="Judul formulir"
+                  className="w-full text-center bg-transparent border-0 font-extrabold text-xs sm:text-sm tracking-wide text-black uppercase focus:outline-none focus:ring-1 focus:ring-black"
+                />
+              </td>
+              <td className="border-b border-black px-2 py-1 text-[11px] font-medium whitespace-nowrap">Versi</td>
+              <td className="border-b border-black px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={docMeta.versi}
+                    onChange={(e) => updateMeta('versi', e.target.value)}
+                    aria-label="Versi"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td className="px-2 py-1 text-[11px] font-medium whitespace-nowrap">Halaman</td>
+              <td className="px-1.5 py-0.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span>:</span>
+                  <input
+                    type="text"
+                    value={docMeta.halaman}
+                    onChange={(e) => updateMeta('halaman', e.target.value)}
+                    aria-label="Halaman"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-[11px] px-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-          <div className="grid grid-cols-12">
-            <div className="col-span-3 border-r border-black p-2 flex items-center justify-center bg-white">
-              <span className="border-2 border-[#f05a22] text-[#f05a22] font-black text-xs px-3.5 py-1 rounded tracking-widest uppercase">
-                RAHASIA
-              </span>
-            </div>
-            <div className="col-span-9 p-2 text-center flex items-center justify-center bg-white">
-              <input
-                type="text"
-                value={docMeta.judul}
-                onChange={(e) => updateMeta('judul', e.target.value)}
-                aria-label="Judul formulir"
-                className="w-full text-center bg-transparent border-0 font-black text-xs sm:text-sm tracking-wider text-black uppercase focus:outline-none focus:ring-1 focus:ring-black"
-              />
-            </div>
-          </div>
+        {/* 2. KOTAK NO. REF, TANGGAL, BUSINESS AREA */}
+        <div className="my-4 w-full sm:w-[46%]">
+          <table className="w-full border-collapse border border-black text-xs text-black bg-white">
+            <tbody>
+              <tr className="border-b border-black">
+                <td className="w-32 px-2 py-1 font-medium whitespace-nowrap">No. Ref</td>
+                <td className="w-4 px-1 py-1 text-center">:</td>
+                <td className="px-2 py-0.5">
+                  <input
+                    type="text"
+                    value={docMeta.no_ref}
+                    onChange={(e) => updateMeta('no_ref', e.target.value)}
+                    placeholder="Otomatis (0001/MM/YYYY)"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-mono text-black"
+                  />
+                </td>
+              </tr>
+              <tr className="border-b border-black">
+                <td className="px-2 py-1 font-medium whitespace-nowrap">Tanggal</td>
+                <td className="px-1 py-1 text-center">:</td>
+                <td className="px-2 py-0.5">
+                  <input
+                    type="date"
+                    value={docMeta.tanggal_ref}
+                    onChange={(e) => updateMeta('tanggal_ref', e.target.value)}
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-medium text-black"
+                  />
+                </td>
+              </tr>
+              <tr>
+                <td className="px-2 py-1 font-medium whitespace-nowrap">Business Area</td>
+                <td className="px-1 py-1 text-center">:</td>
+                <td className="px-2 py-0.5">
+                  <input
+                    type="text"
+                    value={docMeta.business_area}
+                    onChange={(e) => updateMeta('business_area', e.target.value)}
+                    placeholder="B060"
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-mono font-medium text-black"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
-        {/* 2. KOTAK PARAMETER */}
-        <div className="border border-black p-3.5 my-4 space-y-2.5 text-xs text-black bg-white">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-28 font-semibold">No. Ref</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <input
-              type="text"
-              value={docMeta.no_ref}
-              onChange={(e) => updateMeta('no_ref', e.target.value)}
-              placeholder="Contoh: REF/TI-KAI/11/2026/088"
-              className={`${underlineInput} font-mono`}
-            />
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-28 font-semibold">Tanggal</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <input
-              type="date"
-              value={docMeta.tanggal_ref}
-              onChange={(e) => updateMeta('tanggal_ref', e.target.value)}
-              className={underlineInput}
-            />
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-28 font-semibold">Business Area</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <select
-              value={docMeta.business_area}
-              onChange={(e) => updateMeta('business_area', e.target.value)}
-              className="flex-1 px-1 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black"
-            >
-              {BUSINESS_AREAS.map(([code, label]) => (
-                <option key={code} value={code}>
-                  {code} ({label})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="w-28 font-semibold">Pelaksanaan</span>
-            <span className="hidden sm:inline font-semibold">:</span>
-            <div className="flex-1 flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={docMeta.hari_pelaksanaan}
-                onChange={(e) => updateMeta('hari_pelaksanaan', e.target.value)}
-                aria-label="Hari pelaksanaan"
-                className="w-28 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
-              />
-              <span>,</span>
-              <input
-                type="text"
-                value={docMeta.tanggal_pelaksanaan}
-                onChange={(e) => updateMeta('tanggal_pelaksanaan', e.target.value)}
-                aria-label="Tanggal pelaksanaan"
-                className="w-48 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
-              />
-            </div>
-          </div>
+        {/* Pembuka Hari & Tanggal */}
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-black">
+          <span>Pada hari ini,</span>
+          <input
+            type="text"
+            value={docMeta.hari_pelaksanaan}
+            onChange={(e) => updateMeta('hari_pelaksanaan', e.target.value)}
+            aria-label="Hari pelaksanaan"
+            className="w-28 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
+          />
+          <span>tanggal</span>
+          <input
+            type="text"
+            value={docMeta.tanggal_pelaksanaan}
+            onChange={(e) => updateMeta('tanggal_pelaksanaan', e.target.value)}
+            aria-label="Tanggal pelaksanaan"
+            className="w-48 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
+          />
         </div>
 
         {/* 3. IDENTITAS PIHAK PENYERAH */}
@@ -1345,14 +1392,21 @@ export default function BastAplikasiFormPage({ user }) {
                 <div className="font-bold text-[11px] text-black">Yang Menerima,</div>
                 <div className="text-[10px] text-slate-600">(Pihak II)</div>
                 <div className="relative h-24 w-full flex items-center justify-center">
-                  
+                  <div className="w-20 h-11 border border-dashed border-slate-500 flex items-center justify-center text-center text-[10px] text-slate-700 leading-tight">
+                    Materai<br />Rp. 6.000
+                  </div>
                 </div>
                 <div className="w-full max-w-[230px] border-t border-slate-400 pt-1.5 text-[10px] leading-tight">
                   <div className="font-bold text-black">{penerima.nama || 'Nama Penerima'}</div>
                   <div className="text-slate-700">{penerima.jabatan || '-'}</div>
-                  <div className="text-slate-700">{penerima.tipe_identitas === 'pegawai' ? 'NIPP' : 'ID'}: {penerima.nipp || '-'}</div>
+                  <div className="text-slate-700">NIPP / No Identitas : {penerima.nipp || '-'}</div>
                 </div>
               </div>
+            </div>
+
+            <div className="pt-3 text-[10px] font-bold italic text-black leading-snug">
+              <div>*Nipp &amp; Jabatan diisi khusus untuk pegawai PT. Kereta Api Indonesia (Persero)</div>
+              <div>*No Identitas = No KTP (untuk WNI) atau No Paspor (WNA)</div>
             </div>
 
             <p className="pt-4 text-[11px] text-slate-600 leading-snug flex items-start gap-1.5">
