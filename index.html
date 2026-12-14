@@ -5,6 +5,17 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KAI TI ASSET - Portal Manajemen Aset & Fasilitas TI</title>
+    <!-- Init Theme (Dark/Light Mode) sebelum render untuk mencegah kedipan -->
+    <script>
+      (function() {
+        try {
+          if (localStorage.getItem('sipakai_theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- URL Sanitizer: Otomatis memperbaiki URL dengan spasi seperti /bast aplikasi/222 ke /bast-aplikasi/222 -->
     <script>
       (function() {
