@@ -20,6 +20,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { formatIsoToIndoDate } from '../utils/referenceDate';
 import ModuleTabHeader from '../components/ModuleTabHeader';
 import {
   ModuleListBanner,
@@ -143,6 +144,16 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
               year: 'numeric',
             }),
             status: normalizedStatus,
+            wet_signature_stage: fullyApproved
+              ? 'approved'
+              : normalizedStatus === 'draft'
+              ? 'draft'
+              : normalizedStatus === 'rejected'
+              ? 'rejected'
+              : String(docData.wet_signature_stage || '').toLowerCase() === 'under_verification' || Boolean(docData.scan_path)
+              ? 'under_verification'
+              : 'awaiting_wet_signature',
+            generated_at: docData.generated_at || d.submitted_at || d.created_at,
           };
         });
         setDocuments(mapped);
@@ -525,10 +536,10 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
                       <div className="text-[11px] font-medium text-slate-700">
                         {doc.masa_aktif?.mulai ? (
                           <>
-                            <span>{doc.masa_aktif.mulai}</span>
+                            <span>{formatIsoToIndoDate(doc.masa_aktif.mulai)}</span>
                             <span className="text-slate-400 block text-[10px]">
                               s/d{' '}
-                              {doc.masa_aktif.selesai || doc.masa_aktif.sampai}
+                              {formatIsoToIndoDate(doc.masa_aktif.selesai || doc.masa_aktif.sampai)}
                             </span>
                           </>
                         ) : (
@@ -549,40 +560,68 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
                     </td>
 
                     <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                          isApproved
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : isPending
-                            ? 'bg-orange-50 text-orange-700 border-orange-200'
-                            : isDraft
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-rose-50 text-rose-700 border-rose-200'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            isApproved
-                              ? 'bg-emerald-500'
-                              : isPending
-                              ? 'bg-orange-500 animate-pulse'
-                              : isDraft
-                              ? 'bg-amber-500'
-                              : 'bg-rose-500'
-                          }`}
-                        ></span>
-                        <span>
-                          {isApproved
-                            ? activeTab === 'arsip'
-                              ? 'Diarsipkan & Sah'
-                              : 'Disetujui (Siap BA)'
-                            : isPending
-                            ? 'Menunggu TTD'
-                            : isDraft
-                            ? 'Draf Pengajuan'
-                            : 'Ditolak / Revisi'}
-                        </span>
-                      </span>
+                      {(() => {
+                        const stage = doc.wet_signature_stage;
+                        const isUnderVerif = stage === 'under_verification';
+                        const isAwaitingWet = stage === 'awaiting_wet_signature';
+                        const daysElapsed = doc.generated_at
+                          ? Math.max(0, Math.floor((Date.now() - new Date(doc.generated_at).getTime()) / (1000 * 60 * 60 * 24)))
+                          : 0;
+
+                        return (
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                                isApproved
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : isUnderVerif
+                                  ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                  : isAwaitingWet
+                                  ? 'bg-orange-50 text-orange-700 border-orange-200'
+                                  : isDraft
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isApproved
+                                    ? 'bg-emerald-500'
+                                    : isUnderVerif
+                                    ? 'bg-sky-500 animate-pulse'
+                                    : isAwaitingWet
+                                    ? 'bg-orange-500 animate-pulse'
+                                    : isDraft
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                                }`}
+                              ></span>
+                              <span>
+                                {isApproved
+                                  ? 'Disetujui / Sah'
+                                  : isUnderVerif
+                                  ? 'Under Verification'
+                                  : isAwaitingWet
+                                  ? 'Awaiting Wet Signature'
+                                  : isDraft
+                                  ? 'Draft'
+                                  : 'Ditolak / Upload Ulang'}
+                              </span>
+                            </span>
+                            {isAwaitingWet && daysElapsed >= 3 && (
+                              <span
+                                className={`px-2 py-0.5 rounded text-[9px] font-extrabold border ${
+                                  daysElapsed >= 7
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                Pengingat H+{daysElapsed}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3.5 px-4 text-center">

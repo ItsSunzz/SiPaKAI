@@ -1155,20 +1155,20 @@ export default function BastBarangFormPage({ user }) {
         <div className="px-2 sm:px-7 my-4 text-xs text-black space-y-3 bg-white">
           <div className="leading-relaxed">
             Pada hari ini,{' '}
-            <span className="inline-block min-w-[90px] border-b border-dotted border-black px-2 font-medium text-center">
+            <span className="font-semibold">
               {generalData.tanggal_serah_terima
                 ? new Date(`${generalData.tanggal_serah_terima}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long' })
-                : '...............'}
+                : '-'}
             </span>{' '}
             tanggal{' '}
-            <span className="inline-block min-w-[140px] border-b border-dotted border-black px-2 font-medium text-center">
+            <span className="font-semibold">
               {generalData.tanggal_serah_terima
                 ? new Date(`${generalData.tanggal_serah_terima}T00:00:00`).toLocaleDateString('id-ID', {
                     day: '2-digit',
                     month: 'long',
                     year: 'numeric',
                   })
-                : '.........................'}
+                : '-'}
             </span>
           </div>
 

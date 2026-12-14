@@ -28,9 +28,14 @@ import {
   ChevronDown,
   Upload,
   Info,
-  FileUp
+  FileUp,
+  RotateCcw,
+  QrCode,
+  XCircle,
+  BellRing,
 } from 'lucide-react';
 import { api, extractDocumentItem } from '../services/api';
+import { formatIsoToIndoDate } from '../utils/referenceDate';
 import KaiLogo from '../components/KaiLogo';
 import SignatureSelector from '../components/SignatureSelector';
 import DocumentRevisionSection from '../components/DocumentRevisionSection';
@@ -45,29 +50,77 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   const [errorMessage, setErrorMessage] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
-  // Tab view seragam: 'rincian' | 'pratinjau' | 'alur'
-  const [activeTab, setActiveTab] = useState('rincian');
+  // Tab view seragam: 'rincian' | 'pratinjau' | 'alur' (default 'alur' agar alur tanda tangan basah langsung terlihat)
+  const [activeTab, setActiveTab] = useState('alur');
   const [isIframeLoading, setIsIframeLoading] = useState(true);
 
-  // Active PDF template: 'ho02' (Digital) | 'manual' (Materai & TTD Basah)
-  const [previewTemplate, setPreviewTemplate] = useState('ho02');
+  // Active PDF template: default 'manual' (Materai Rp 10.000 & TTD Basah)
+  const [previewTemplate, setPreviewTemplate] = useState('manual');
   const [isDownloadDropdownOpen, setIsDownloadDropdownOpen] = useState(false);
   const downloadDropdownRef = useRef(null);
 
-  // Fitur Tambahan (Opsional): Upload Scan Berkas Fisik Ber-Materai
+  // Alur Tanda Tangan Basah (Wet Signature) states
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [physicalFile, setPhysicalFile] = useState(null);
   const [physicalFilePreview, setPhysicalFilePreview] = useState(null);
   const [physicalNotes, setPhysicalNotes] = useState('');
   const [isUploadingPhysical, setIsUploadingPhysical] = useState(false);
-  const [uploadedPhysicalDoc, setUploadedPhysicalDoc] = useState(() => {
-    try {
-      const cached = localStorage.getItem(`bast_physical_scan_${id}`);
-      return cached ? JSON.parse(cached) : null;
-    } catch {
-      return null;
+  const [uploadError, setUploadError] = useState(null);
+
+  // Wet-signature workflow action states
+  const [isGeneratingWet, setIsGeneratingWet] = useState(false);
+  const [isResettingDraft, setIsResettingDraft] = useState(false);
+  const [isVerifyingScan, setIsVerifyingScan] = useState(false);
+  const [verifyNote, setVerifyNote] = useState('');
+  const [isRejectScanModalOpen, setIsRejectScanModalOpen] = useState(false);
+  const [rejectScanReason, setRejectScanReason] = useState('');
+  const [rejectScanError, setRejectScanError] = useState(null);
+
+  // Inline preview blob URL untuk berkas hasil scan dari backend
+  const [scanBlobUrl, setScanBlobUrl] = useState(null);
+  const [isLoadingScanPreview, setIsLoadingScanPreview] = useState(false);
+  const scanBlobRef = useRef(null);
+
+  // Cleanup scan blob URL on unmount
+  useEffect(() => {
+    return () => {
+      if (scanBlobRef.current) URL.revokeObjectURL(scanBlobRef.current);
+    };
+  }, []);
+
+  // Muat pratinjau file hasil scan dari backend setiap kali scan_path tersedia
+  useEffect(() => {
+    const scanPath = doc?.data?.scan_path;
+    if (!doc?.id || !scanPath) {
+      if (scanBlobRef.current) {
+        URL.revokeObjectURL(scanBlobRef.current);
+        scanBlobRef.current = null;
+      }
+      setScanBlobUrl(null);
+      return;
     }
-  });
+
+    let cancelled = false;
+    setIsLoadingScanPreview(true);
+    api.fetchWetScanBlob(doc.id, false)
+      .then((blob) => {
+        if (cancelled) return;
+        if (scanBlobRef.current) URL.revokeObjectURL(scanBlobRef.current);
+        const url = URL.createObjectURL(blob);
+        scanBlobRef.current = url;
+        setScanBlobUrl(url);
+      })
+      .catch((err) => {
+        if (!cancelled) console.warn('Gagal memuat pratinjau hasil scan:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingScanPreview(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [doc?.id, doc?.data?.scan_path, doc?.data?.scan_uploaded_at]);
 
   // Password reveal toggle in accounts table
   const [revealedPasswords, setRevealedPasswords] = useState({});
@@ -297,11 +350,138 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   }
 
   const rawStatus = (doc.status || '').toLowerCase();
-  const isApproved = rawStatus === 'approved' || rawStatus === 'signed' || rawStatus === 'selesai' || Boolean(doc.data?.penerima_signed_at);
-  const isPending = !isApproved && (rawStatus === 'pending' || rawStatus === 'in_review' || rawStatus.includes('menunggu'));
-  const isDraft = !isApproved && !isPending && (rawStatus === 'draft' || rawStatus === 'draf');
-
   const data = doc.data || {};
+  const explicitStage = String(data.wet_signature_stage || '').toLowerCase();
+
+  const isApproved =
+    rawStatus === 'approved' ||
+    rawStatus === 'signed' ||
+    rawStatus === 'selesai' ||
+    explicitStage === 'approved';
+  const isRejected =
+    !isApproved &&
+    (rawStatus === 'rejected' || rawStatus === 'ditolak' || explicitStage === 'rejected');
+  const isDraft =
+    !isApproved &&
+    !isRejected &&
+    (rawStatus === 'draft' || rawStatus === 'draf' || explicitStage === 'draft');
+  const isUnderVerification =
+    !isApproved &&
+    !isRejected &&
+    !isDraft &&
+    (explicitStage === 'under_verification' || Boolean(data.scan_path));
+  const isAwaitingWetSignature =
+    !isApproved && !isRejected && !isDraft && !isUnderVerification;
+  const isPending = isAwaitingWetSignature || isUnderVerification;
+
+  const docVersion = Number(data.doc_version) || 1;
+  const rawQrCodeId = data.qr_code_id || `KAI-BAST-USER-${doc.id}-V${docVersion}`;
+  const qrCodeId = String(rawQrCodeId).replace(/^KAI-HO02-/i, 'KAI-BAST-USER-');
+  const voidVersions = Array.isArray(data.void_versions) ? data.void_versions : [];
+  const scanRejectionHistory = Array.isArray(data.scan_rejection_history) ? data.scan_rejection_history : [];
+
+  // Hitung lama menunggu di tahap Awaiting Wet Signature untuk pengingat H+3 & H+7
+  const generatedRefTime = data.generated_at || doc.submitted_at || doc.created_at;
+  const waitingDays = generatedRefTime
+    ? Math.max(0, Math.floor((Date.now() - new Date(generatedRefTime).getTime()) / (1000 * 60 * 60 * 24)))
+    : 0;
+
+  const userRole = String(user?.role || '').toLowerCase();
+  const penerimaNippVal = String(
+    data.penerima?.nipp || data.penerima?.nipp_identitas || data.penerima_nip || ''
+  ).trim();
+  const isRecipient =
+    (penerimaNippVal !== '' &&
+      String(user?.nip || '').trim().toLowerCase() === penerimaNippVal.toLowerCase()) ||
+    (doc.penandatangan_id && Number(doc.penandatangan_id) === Number(user?.id));
+  const canVerifyScan =
+    isRecipient || ['admin', 'super_admin', 'manager', 'asmen', 'vp', 'kdaop'].includes(userRole);
+  const canEditOrUpload =
+    !isApproved &&
+    (Number(doc.requester_id || doc.pemohon_id) === Number(user?.id) || canVerifyScan);
+
+  const handleGenerateWetDoc = async () => {
+    setIsGeneratingWet(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await api.generateWetDocument(doc.id);
+      setSuccessMessage(res?.message || 'Dokumen berhasil di-generate & dikunci (Awaiting Wet Signature).');
+      await fetchDoc();
+      if (onDocumentUpdated) onDocumentUpdated();
+    } catch (err) {
+      setErrorMessage(err?.message || 'Gagal men-generate dokumen tanda tangan basah.');
+    } finally {
+      setIsGeneratingWet(false);
+    }
+  };
+
+  const handleResetToDraft = async () => {
+    if (
+      !window.confirm(
+        'Batalkan dokumen cetak versi ini (VOID) dan kembalikan ke status Draft untuk edit ulang? Anda harus men-generate PDF baru setelah selesai mengedit.'
+      )
+    ) {
+      return;
+    }
+    setIsResettingDraft(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await api.resetWetToDraft(doc.id);
+      setSuccessMessage(res?.message || 'Dokumen versi lama telah di-void dan dikembalikan ke Draft.');
+      if (onDocumentUpdated) onDocumentUpdated();
+      setTimeout(() => navigate(`/bast-aplikasi/${doc.id}/edit`), 700);
+    } catch (err) {
+      setErrorMessage(err?.message || 'Gagal membatalkan & mengembalikan dokumen ke Draft.');
+    } finally {
+      setIsResettingDraft(false);
+    }
+  };
+
+  const handleVerifyScanDecision = async (decision, customNote = '') => {
+    setIsVerifyingScan(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setRejectScanError(null);
+    try {
+      const res = await api.verifyWetScan(doc.id, decision, customNote);
+      setIsRejectScanModalOpen(false);
+      setRejectScanReason('');
+      setVerifyNote('');
+      setSuccessMessage(
+        res?.message ||
+          (decision === 'approve'
+            ? 'Dokumen BAST User Aplikasi disetujui (Approved) dan terkunci permanen.'
+            : 'Hasil scan ditolak. Pemohon diminta mengunggah ulang scan.')
+      );
+      window.dispatchEvent(new Event('sipakai:notification_refresh'));
+      await fetchDoc();
+      if (onDocumentUpdated) onDocumentUpdated();
+    } catch (err) {
+      const msg = err?.message || 'Gagal memproses verifikasi berkas scan.';
+      if (decision === 'reject') setRejectScanError(msg);
+      else setErrorMessage(msg);
+    } finally {
+      setIsVerifyingScan(false);
+    }
+  };
+
+  const handleDownloadScanFile = async () => {
+    try {
+      const blob = await api.fetchWetScanBlob(doc.id, true);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = data.scan_filename || `Scan-BAST-${doc.number || doc.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMessage(err?.message || 'Gagal mengunduh berkas hasil scan.');
+    }
+  };
   const docMeta = {
     no_dokumen: data.no_dokumen || 'FR.SM/TI/011.002/10-2020',
     tanggal_terbit: data.tanggal_terbit || '12 Oktober 2020',
@@ -341,7 +521,13 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   ];
 
   const keperluan = data.keperluan || 'Akses otorisasi persetujuan operasional harian dinas.';
-  const masaAktif = data.masa_aktif || { mulai: '2026-10-18', selesai: '2027-10-18' };
+  const masaAktif = data.masa_aktif || {
+    mulai: data.masa_aktif_mulai || '',
+    selesai: data.masa_aktif_selesai || data.masa_aktif_sampai || '',
+  };
+  const masaAktifDisplay = masaAktif.mulai
+    ? `${formatIsoToIndoDate(masaAktif.mulai)} s/d ${formatIsoToIndoDate(masaAktif.selesai || masaAktif.sampai)}`
+    : '-';
 
   const handleDownloadPdf = (template = null) => {
     if (!doc?.id) return;
@@ -360,8 +546,20 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   };
 
   const handlePhysicalFileChange = (e) => {
+    setUploadError(null);
     const file = e.target.files?.[0];
     if (!file) return;
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
+    if (!allowedTypes.includes(file.type)) {
+      setUploadError('Format file tidak didukung. Gunakan PDF, JPG, atau PNG.');
+      setPhysicalFile(null);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError('Ukuran file melebihi batas maksimal 10 MB.');
+      setPhysicalFile(null);
+      return;
+    }
     setPhysicalFile(file);
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
@@ -374,36 +572,27 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
 
   const handleUploadPhysicalSubmit = async (e) => {
     e.preventDefault();
+    setUploadError(null);
     if (!physicalFile) {
-      alert('Pilih berkas scan fisik terlebih dahulu.');
+      setUploadError('Pilih berkas hasil scan (PDF/JPG/PNG) terlebih dahulu.');
       return;
     }
     setIsUploadingPhysical(true);
     try {
-      const formData = new FormData();
-      formData.append('file', physicalFile);
-      formData.append('notes', physicalNotes);
-      try {
-        await api.uploadPhysicalScan(doc.id, formData);
-      } catch (backendErr) {
-        console.warn('API uploadPhysicalScan fallback ke local storage:', backendErr);
-      }
-      const fileData = {
-        name: physicalFile.name,
-        size: (physicalFile.size / 1024).toFixed(1) + ' KB',
-        type: physicalFile.type,
-        notes: physicalNotes,
-        uploaded_at: new Date().toISOString(),
-        preview: physicalFilePreview || null,
-      };
-      localStorage.setItem(`bast_physical_scan_${id}`, JSON.stringify(fileData));
-      setUploadedPhysicalDoc(fileData);
+      const res = await api.uploadWetScan(doc.id, physicalFile, physicalNotes);
       setIsUploadModalOpen(false);
-      setSuccessMessage('Berkas scan fisik bermaterai berhasil diunggah dan disimpan ke sistem SIPAKAI!');
       setPhysicalFile(null);
+      setPhysicalFilePreview(null);
       setPhysicalNotes('');
+      setSuccessMessage(
+        res?.message ||
+          'Hasil scan berhasil diunggah & divalidasi! Status berubah menjadi Under Verification (Menunggu Verifikasi Admin/Approver).'
+      );
+      window.dispatchEvent(new Event('sipakai:notification_refresh'));
+      await fetchDoc();
+      if (onDocumentUpdated) onDocumentUpdated();
     } catch (err) {
-      alert(err.message || 'Gagal mengunggah berkas scan.');
+      setUploadError(err?.message || 'Gagal mengunggah berkas hasil scan ke server.');
     } finally {
       setIsUploadingPhysical(false);
     }
@@ -450,93 +639,16 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
             </button>
           )}
 
-          {/* Dropdown / Split Button Unduh Dokumen PDF */}
-          <div className="relative inline-block text-left" ref={downloadDropdownRef}>
-            <div className="inline-flex rounded-xl shadow-xs overflow-hidden border border-[#002760]">
-              <button
-                type="button"
-                onClick={() => handleDownloadPdf(previewTemplate)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#003580] hover:bg-[#092653] text-white text-xs font-bold transition-colors cursor-pointer"
-                title={`Unduh PDF (${previewTemplate === 'manual' ? 'Siap Cetak & Materai' : 'Digital'})`}
-              >
-                <Download className="w-3.5 h-3.5 text-sky-400" />
-                <span>Unduh PDF ({previewTemplate === 'manual' ? 'Manual' : 'Digital'})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsDownloadDropdownOpen((prev) => !prev)}
-                className="px-2 py-2 bg-[#002760] hover:bg-[#001c46] text-white border-l border-white/20 transition-colors cursor-pointer"
-                title="Pilih Opsi Template PDF Lainnya"
-              >
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isDownloadDropdownOpen ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
-
-            {isDownloadDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 z-50 p-2 space-y-1 animate-in fade-in slide-in-from-top-1">
-                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Pilihan Template Unduhan
-                </div>
-
-                {/* Versi Digital */}
-                <button
-                  type="button"
-                  onClick={() => handleDownloadPdf('ho02')}
-                  className={`w-full text-left p-2.5 rounded-lg flex items-start gap-2.5 transition-colors cursor-pointer ${
-                    previewTemplate === 'ho02' ? 'bg-blue-50 text-blue-950 font-semibold' : 'hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <FileText className="w-4 h-4 text-[#003580] shrink-0 mt-0.5" />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span>📄 Unduh PDF Digital</span>
-                      <span className="text-[10px] font-normal px-1.5 py-0.2 bg-blue-100 text-blue-800 rounded font-mono">ho02</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                      Arsip elektronik lengkap dengan riwayat tanda tangan digital sistem.
-                    </p>
-                  </div>
-                </button>
-
-                {/* Versi Manual */}
-                <button
-                  type="button"
-                  onClick={() => handleDownloadPdf('manual')}
-                  className={`w-full text-left p-2.5 rounded-lg flex items-start gap-2.5 transition-colors cursor-pointer ${
-                    previewTemplate === 'manual' ? 'bg-orange-50 text-orange-950 font-semibold' : 'hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <Printer className="w-4 h-4 text-[#EE7623] shrink-0 mt-0.5" />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span>🖨️ Unduh PDF Siap Cetak</span>
-                      <span className="text-[10px] font-normal px-1.5 py-0.2 bg-orange-100 text-orange-800 rounded font-mono">manual</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                      Disediakan kotak materai fisik dan kolom tanda tangan basah.
-                    </p>
-                  </div>
-                </button>
-
-                <div className="border-t border-slate-100 pt-1.5 mt-1 flex justify-between px-2 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPdfInline('ho02')}
-                    className="text-[#003580] hover:underline font-semibold"
-                  >
-                    Buka Tab (Digital)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPdfInline('manual')}
-                    className="text-[#EE7623] hover:underline font-semibold"
-                  >
-                    Buka Tab (Manual)
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Tombol Unduh PDF Murni Full Template (Tanpa TTD Otomatis) */}
+          <button
+            type="button"
+            onClick={() => handleDownloadPdf('manual')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#003580] hover:bg-[#092653] text-white text-xs font-bold rounded-xl transition-colors shadow-xs cursor-pointer"
+            title="Unduh PDF Siap Cetak (Full Template Tanpa TTD Otomatis)"
+          >
+            <Download className="w-3.5 h-3.5 text-sky-300" />
+            <span>Unduh PDF Siap Cetak</span>
+          </button>
         </div>
       </div>
 
@@ -603,7 +715,7 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
               {isPending && (
                 <span className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 px-3 py-0.5 rounded-full flex items-center gap-1.5 shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-                  Menunggu Tanda Tangan Pihak Penerima (Kepada)
+                  Menunggu Tanda Tangan Pihak Penerima
                 </span>
               )}
               {isDraft && (
@@ -617,7 +729,7 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
               {isApproved
                 ? 'Kedua belah pihak telah menandatangani BAST ini. Kredensial akun resmi berstatus aktif dan dicatat dalam audit log perseroan.'
                 : isPending
-                ? 'Dokumen telah disahkan oleh Pihak Penyerah (TI) dan memerlukan tanda tangan pengesahan dari Pihak Penerima.'
+                ? 'Dokumen telah disahkan oleh Pihak Penyerah dan memerlukan tanda tangan pengesahan dari Pihak Penerima.'
                 : 'Dokumen berstatus draf. Silakan edit atau lanjutkan penandatanganan.'}
             </p>
           </div>
@@ -625,279 +737,562 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
 
         <div className="flex items-center gap-2 text-xs font-mono font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
           <Calendar className="w-3.5 h-3.5 text-slate-400" />
-          <span>Masa Aktif: {masaAktif.mulai} s/d {masaAktif.selesai}</span>
+          <span>Masa Aktif: {masaAktifDisplay}</span>
         </div>
+      </div>
+
+      {/* STEPPER 4 TAHAPAN ALUR TANDA TANGAN BASAH (WET SIGNATURE) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <QrCode className="w-4 h-4 text-[#0b2046]" />
+            <span className="text-xs font-extrabold text-[#0b2046] uppercase tracking-wider">
+              Alur Pengesahan Tanda Tangan Basah &amp; Meterai
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-[11px] font-mono">
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-bold">
+              ID: {qrCodeId}
+            </span>
+            <span className="px-2 py-0.5 rounded bg-blue-50 text-[#0b2046] border border-blue-200 font-bold">
+              Versi {docVersion}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
+          {[
+            {
+              step: 1,
+              title: 'Draft',
+              sub: 'Input & Finalisasi',
+              done: !isDraft,
+              active: isDraft,
+            },
+            {
+              step: 2,
+              title: 'Awaiting Wet Signature',
+              sub: 'Cetak, Meterai & TTD',
+              done: isUnderVerification || isApproved,
+              active: isAwaitingWetSignature,
+            },
+            {
+              step: 3,
+              title: isRejected ? 'Rejected / Re-Upload' : 'Under Verification',
+              sub: isRejected ? 'Perlu Upload Ulang' : 'Verifikasi Approver',
+              done: isApproved,
+              active: isUnderVerification || isRejected,
+              rejected: isRejected,
+            },
+            {
+              step: 4,
+              title: 'Approved',
+              sub: 'Sah & Terkunci Permanen',
+              done: isApproved,
+              active: isApproved,
+            },
+          ].map((s) => (
+            <div
+              key={s.step}
+              className={`rounded-xl p-3 border transition-all ${
+                s.rejected
+                  ? 'bg-rose-50 border-rose-300 text-rose-900'
+                  : s.done
+                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                    : s.active
+                      ? 'bg-orange-50 border-[#f05a22] text-[#0b2046] ring-1 ring-[#f05a22]/20'
+                      : 'bg-slate-50 border-slate-200 text-slate-400'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                    s.rejected
+                      ? 'bg-rose-600 text-white'
+                      : s.done
+                        ? 'bg-emerald-600 text-white'
+                        : s.active
+                          ? 'bg-[#f05a22] text-white'
+                          : 'bg-slate-200 text-slate-500'
+                  }`}
+                >
+                  {s.done && !s.rejected ? '✓' : s.step}
+                </span>
+                <span className="font-bold text-[11px] truncate">{s.title}</span>
+              </div>
+              <p className="text-[10px] mt-1 pl-7 opacity-80">{s.sub}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Pengingat Otomatis H+3 / H+7 jika tertahan di Awaiting Wet Signature */}
+        {isAwaitingWetSignature && waitingDays >= 3 && (
+          <div
+            className={`mt-3 p-3 rounded-xl border flex items-center gap-2.5 text-xs ${
+              waitingDays >= 7
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <BellRing className={`w-4 h-4 shrink-0 ${waitingDays >= 7 ? 'text-rose-600' : 'text-amber-600'}`} />
+            <span>
+              <strong>Pengingat Otomatis (H+{waitingDays}):</strong> Dokumen ini sudah{' '}
+              <strong>{waitingDays} hari</strong> berada pada status <em>Awaiting Wet Signature</em>. Mohon segera mengunggah hasil scan bertanda tangan basah dan meterai Rp 10.000.
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Navigasi 3 Tab Seragam: Rincian, Pratinjau, dan Alur (Ukuran Sama) */}
       <DocumentDetailTabs
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        alurBadge={isPending ? 'Perlu Aksi' : null}
+        alurBadge={
+          isUnderVerification
+            ? 'Verifikasi'
+            : isAwaitingWetSignature
+              ? 'Upload Scan'
+              : isRejected
+                ? 'Upload Ulang'
+                : null
+        }
       />
 
-      {/* TAB 3: ALUR PENANDATANGANAN DUA PIHAK & AKSI PENGESAHAN */}
+      {/* TAB 3: ALUR PENGESAHAN TANDA TANGAN BASAH (4 TAHAP) */}
       {activeTab === 'alur' && (
         <div className="space-y-6">
-          {/* Status Penandatanganan Dua Pihak */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
-            {/* Pihak I: Penyerah */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between">
-              <div>
-                <div className="bg-[#0b2046] text-white p-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-white">
-                      <Building2 className="w-4 h-4" />
+          {/* TAHAP 1: DRAFT */}
+          {isDraft && (
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                  <Edit3 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-amber-950">
+                    Tahap 1 — Status: DRAFT (Belum Dikunci)
+                  </h3>
+                  <p className="text-xs text-amber-900/85 mt-1 max-w-2xl leading-relaxed">
+                    Data masih dapat diubah. Setelah seluruh data dipastikan benar, klik <strong>Generate Dokumen</strong> untuk mengunci form dan menghasilkan PDF resmi ber-QR Code guna proses tanda tangan basah &amp; meterai.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/bast-aplikasi/${id}/edit`)}
+                  className="px-4 py-2 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Draf</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateWetDoc}
+                  disabled={isGeneratingWet}
+                  className="px-5 py-2 bg-[#0b2046] hover:bg-[#143061] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  {isGeneratingWet ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5 text-[#f05a22]" />}
+                  <span>{isGeneratingWet ? 'Memproses...' : 'Generate Dokumen'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TAHAP 2: AWAITING WET SIGNATURE */}
+          {isAwaitingWetSignature && (
+            <div className="bg-white border-2 border-orange-300 rounded-2xl overflow-hidden shadow-sm">
+              <div className="bg-[#0b2046] text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[#f05a22] flex items-center justify-center text-white shrink-0">
+                    <Printer className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold">Tahap 2 — Menunggu Tanda Tangan Basah (Awaiting Wet Signature)</h3>
+                    <p className="text-[11px] text-slate-300">
+                      Data formulir terkunci (read-only) • Document ID: <strong className="font-mono text-amber-300">{qrCodeId}</strong>
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-orange-500/20 border border-orange-400/40 text-orange-200 text-[10px] font-bold uppercase">
+                  DATA TERKUNCI
+                </span>
+              </div>
+
+              <div className="p-6 space-y-5 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#0b2046] text-white text-[11px] font-bold">1</span>
+                    <h4 className="font-bold text-slate-900">Unduh &amp; Cetak PDF</h4>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Unduh PDF resmi yang mencantumkan Nomor BAST &amp; ID QR unik, lalu cetak di kertas A4.
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#0b2046] text-white text-[11px] font-bold">2</span>
+                    <h4 className="font-bold text-slate-900">Tempel Meterai &amp; TTD Basah</h4>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Tempel meterai fisik Rp 10.000 pada kolom Pihak Penerima dan bubuhkan tanda tangan basah melintasi meterai.
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#f05a22] text-white text-[11px] font-bold">3</span>
+                    <h4 className="font-bold text-slate-900">Scan &amp; Upload ke Sistem</h4>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Pindai dokumen bertanda tangan basah menjadi PDF/JPG/PNG jelas (maks. 10 MB), lalu unggah untuk verifikasi.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                  {canEditOrUpload && (
+                    <button
+                      type="button"
+                      onClick={handleResetToDraft}
+                      disabled={isResettingDraft}
+                      className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isResettingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                      <span>Batalkan &amp; Edit Ulang (Void)</span>
+                    </button>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf('manual')}
+                      className="px-4 py-2.5 bg-white hover:bg-slate-50 text-[#0b2046] border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 text-[#0b2046]" />
+                      <span>Unduh PDF Siap Cetak</span>
+                    </button>
+                    {canEditOrUpload && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadError(null);
+                          setIsUploadModalOpen(true);
+                        }}
+                        className="px-5 py-2.5 bg-[#f05a22] hover:bg-[#d94e1a] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4" />
+                        <span>Upload Hasil Scan (PDF/JPG)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAHAP 4a: REJECTED / RE-UPLOAD */}
+          {isRejected && (
+            <div className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-6 space-y-4 shadow-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                    <XCircle className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-rose-950">
+                      Hasil Scan Ditolak — Silakan Upload Ulang (Re-Upload)
+                    </h3>
+                    <p className="text-xs text-rose-800 mt-1">
+                      <strong>Catatan Penolakan Approver:</strong>{' '}
+                      {data.scan_rejection_note || 'Berkas hasil scan tidak memenuhi syarat (buram / meterai atau tanda tangan basah belum lengkap).'}
+                    </p>
+                    <p className="text-[11px] text-rose-700 mt-1">
+                      Anda tidak perlu mengisi ulang formulir dari awal — cukup unggah ulang hasil scan yang sudah diperbaiki.
+                    </p>
+                  </div>
+                </div>
+                {canEditOrUpload && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleResetToDraft}
+                      disabled={isResettingDraft}
+                      className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Edit Data Form</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUploadError(null);
+                        setIsUploadModalOpen(true);
+                      }}
+                      className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>Upload Ulang Hasil Scan</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {scanRejectionHistory.length > 0 && (
+                <div className="pt-3 border-t border-rose-200 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">
+                    Riwayat Penolakan ({scanRejectionHistory.length})
+                  </span>
+                  {scanRejectionHistory.map((h, i) => (
+                    <div key={i} className="text-[11px] bg-white/80 border border-rose-200 rounded-lg px-3 py-2 flex flex-wrap justify-between gap-2 text-rose-900">
+                      <span><strong>{h.rejected_by}:</strong> {h.note}</span>
+                      <span className="text-[10px] text-rose-600 font-mono">
+                        {h.rejected_at ? new Date(h.rejected_at).toLocaleString('id-ID') : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAHAP 3 & 4b: PERBANDINGAN DATA DIGITAL VS PRATINJAU SCAN FISIK (UNDER VERIFICATION & APPROVED) */}
+          {(isUnderVerification || isApproved) && (
+            <div className="space-y-5">
+              {isApproved && (
+                <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-12 h-12 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0">
+                      <ShieldCheck className="w-6 h-6" />
                     </div>
                     <div>
-                      <h3 className="text-xs font-bold">Pihak I — Yang Menyerahkan</h3>
-                      <p className="text-[10px] text-slate-300">Petugas TI Penyerah</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-extrabold text-emerald-950">
+                          Dokumen Sah &amp; Terkunci Permanen (Approved)
+                        </h3>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-200 text-emerald-900">
+                          Terkunci Permanen
+                        </span>
+                      </div>
+                      <p className="text-xs text-emerald-800 mt-1">
+                        Diverifikasi oleh <strong>{data.scan_verified_by || 'Admin / Approver'}</strong>
+                        {data.scan_verified_at ? ` pada ${new Date(data.scan_verified_at).toLocaleString('id-ID')}` : ''}.
+                        Dokumen telah masuk ke Daftar Arsip BAST User Aplikasi.
+                      </p>
                     </div>
                   </div>
-                  <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                    isDraft ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'
-                  }`}>
-                    {isDraft ? 'DRAF' : '✓ DITANDATANGANI'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf('manual')}
+                      className="px-3.5 py-2 bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Unduh PDF</span>
+                    </button>
+                    {data.scan_path && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadScanFile}
+                        className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileUp className="w-3.5 h-3.5" />
+                        <span>Unduh Scan Sah</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="p-4 space-y-1.5 text-slate-700">
-                  <div className="flex justify-between"><span className="text-slate-400">Nama:</span> <span className="font-bold">{penyerah.nama}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">NIPP:</span> <span className="font-mono font-bold">{penyerah.nipp}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">Jabatan:</span> <span>{penyerah.jabatan}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">Kedudukan:</span> <span>{penyerah.tempat_kedudukan}</span></div>
-                </div>
-              </div>
-              <div className={`px-4 py-2.5 border-t text-[11px] font-semibold flex items-center justify-between ${
-                isDraft ? 'bg-amber-50/70 border-amber-100 text-amber-800' : 'bg-emerald-50/70 border-emerald-100 text-emerald-800'
-              }`}>
-                <span className="flex items-center gap-1.5">
-                  {isDraft ? <Clock className="w-3.5 h-3.5 text-amber-600" /> : <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />}
-                  {isDraft ? 'Menunggu Pengajuan' : 'Tanda Tangan Digital Sah'}
-                </span>
-                <span className="font-mono text-[10px]">{isDraft ? 'Draf' : 'Selesai'}</span>
-              </div>
-            </div>
+              )}
 
-            {/* Pihak II: Penerima */}
-            <div className={`bg-white rounded-xl border shadow-2xs overflow-hidden flex flex-col justify-between ${
-              isApproved ? 'border-emerald-300 ring-1 ring-emerald-300' : 'border-slate-200'
-            }`}>
-              <div>
-                <div className={`${isApproved ? 'bg-emerald-700' : 'bg-[#f05a22]'} text-white p-3.5 flex items-center justify-between`}>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center text-white">
-                      <UserCheck className="w-4 h-4" />
+              {/* Panel Perbandingan Side-by-Side: Data Sistem vs Pratinjau Hasil Scan */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Kiri: Ringkasan Data Digital di Sistem (5 Kolom) */}
+                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col">
+                  <div className="px-4 py-3 bg-[#0b2046] text-white flex items-center justify-between">
+                    <span className="text-xs font-bold flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-sky-300" />
+                      Ringkasan Data Sistem
+                    </span>
+                    <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded">
+                      v{docVersion}
+                    </span>
+                  </div>
+                  <div className="p-4 space-y-3 text-xs flex-1">
+                    <div className="grid grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">No. Referensi</span>
+                        <span className="font-mono font-bold text-[#0b2046]">{doc.number || docMeta.no_ref}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Document / QR ID</span>
+                        <span className="font-mono font-bold text-slate-700 text-[11px]">{qrCodeId}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Pihak Penyerah</span>
+                        <span className="font-semibold text-slate-800">{penyerah.nama}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Pihak Penerima</span>
+                        <span className="font-semibold text-slate-800">{penerima.nama}</span>
+                      </div>
                     </div>
+
                     <div>
-                      <h3 className="text-xs font-bold">Pihak II — Yang Menerima</h3>
-                      <p className="text-[10px] text-white/90">Penerima Hak Akses</p>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1.5">
+                        Akun Aplikasi ({accounts.length})
+                      </span>
+                      <div className="space-y-1.5">
+                        {accounts.map((acc, i) => (
+                          <div key={i} className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-800 truncate">{acc.nama_aplikasi}</span>
+                            <span className="font-mono text-[11px] text-[#0b2046] shrink-0">{acc.username}</span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
+
+                    {data.scan_filename && (
+                      <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 space-y-1">
+                        <div><strong>File Scan:</strong> {data.scan_filename}</div>
+                        {data.scan_uploaded_at && (
+                          <div><strong>Diunggah:</strong> {new Date(data.scan_uploaded_at).toLocaleString('id-ID')}</div>
+                        )}
+                        {data.scan_notes && (
+                          <div><strong>Catatan Pemohon:</strong> {data.scan_notes}</div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                    isApproved ? 'bg-emerald-500 text-white' : 'bg-white/25 text-white'
-                  }`}>
-                    {isApproved ? '✓ DITANDATANGANI' : 'MENUNGGU TTD'}
-                  </span>
                 </div>
-                <div className="p-4 space-y-1.5 text-slate-700">
-                  <div className="flex justify-between"><span className="text-slate-400">Nama:</span> <span className="font-bold">{penerima.nama}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">NIPP / No ID:</span> <span className="font-mono font-bold">{penerima.nipp}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">Jabatan:</span> <span>{penerima.jabatan}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">Kedudukan:</span> <span>{penerima.tempat_kedudukan}</span></div>
+
+                {/* Kanan: Pratinjau File Hasil Scan Fisik (7 Kolom) */}
+                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col">
+                  <div className="px-4 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Eye className="w-4 h-4 text-[#f05a22]" />
+                      Pratinjau Hasil Scan Ber-Meterai &amp; TTD Basah
+                    </span>
+                    {data.scan_path && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadScanFile}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Unduh File</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex-1 min-h-[360px] bg-slate-50 flex items-center justify-center p-3">
+                    {isLoadingScanPreview ? (
+                      <div className="flex flex-col items-center gap-2 text-slate-400">
+                        <Loader2 className="w-6 h-6 animate-spin text-[#f05a22]" />
+                        <span className="text-xs font-medium">Memuat pratinjau hasil scan...</span>
+                      </div>
+                    ) : scanBlobUrl ? (
+                      String(data.scan_mime || '').includes('pdf') ? (
+                        <iframe
+                          src={scanBlobUrl}
+                          title="Pratinjau Scan PDF BAST"
+                          className="w-full h-[380px] border border-slate-200 rounded-xl bg-white"
+                        />
+                      ) : (
+                        <img
+                          src={scanBlobUrl}
+                          alt="Hasil Scan BAST Bermaterai"
+                          className="max-h-[380px] max-w-full object-contain rounded-xl border border-slate-200 shadow-xs bg-white"
+                        />
+                      )
+                    ) : (
+                      <div className="text-center text-slate-400 text-xs">
+                        Pratinjau berkas scan tidak tersedia.
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className={`px-4 py-2.5 border-t text-[11px] font-semibold flex items-center justify-between ${
-                isApproved ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-amber-50/70 border-amber-100 text-amber-800'
-              }`}>
-                <span className="flex items-center gap-1.5">
-                  {isApproved ? <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> : <Clock className="w-3.5 h-3.5 text-amber-600" />}
-                  {isApproved ? 'Tanda Tangan Penerima Terverifikasi' : 'Menunggu Validasi PIN & TTD'}
-                </span>
-                <span className="font-mono text-[10px]">{isApproved ? 'Selesai' : 'Pending'}</span>
-              </div>
-            </div>
-          </div>
 
-          {/* BANNER DOKUMEN TELAH SELESAI DISAHKAN (APPROVED) */}
-      {isApproved && (
-        <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
-          <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0 shadow-xs">
-              <ShieldCheck className="w-6 h-6 stroke-[2.5]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-emerald-950">
-                  Berita Acara User Aplikasi Telah Disetujui & Sah
-                </h3>
-                <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                  data.metode_ttd === 'manual'
-                    ? 'bg-orange-100 text-orange-900 border-orange-200'
-                    : 'bg-emerald-200 text-emerald-900 border-emerald-300'
-                }`}>
-                  {data.metode_ttd === 'manual' ? 'Metode Manual (Materai)' : 'Metode Digital Penuh'}
-                </span>
-              </div>
-              <p className="text-xs text-emerald-800 mt-1 max-w-2xl leading-relaxed">
-                {data.metode_ttd === 'manual'
-                  ? 'Approval elektronik telah divalidasi dengan PIN. Untuk melengkapi SOP fisik, silakan unduh versi cetak, tempeli materai fisik dan tanda tangan basah, lalu unggah kembali scan berkasnya ke sistem.'
-                  : 'Dokumen ini telah selesai ditandatangani secara elektronik oleh kedua belah pihak dengan validasi PIN resmi. Hak akses akun telah resmi diserahterimakan.'}
-              </p>
+              {/* Panel Keputusan Verifikasi (Khusus Admin / Approver saat Under Verification) */}
+              {isUnderVerification && canVerifyScan && (
+                <div className="bg-white border-2 border-[#0b2046] rounded-2xl p-5 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#0b2046] flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#f05a22]" />
+                        Keputusan Verifikasi Tanda Tangan Basah &amp; Meterai
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Periksa kesesuaian data sistem dengan hasil scan (kejelasan dokumen, meterai Rp 10.000, dan kelengkapan tanda tangan basah).
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold uppercase">
+                      Menunggu Keputusan Approver
+                    </span>
+                  </div>
 
-              {uploadedPhysicalDoc && (
-                <div className="mt-2.5 text-[11px] font-medium text-emerald-950 flex flex-wrap items-center gap-2 bg-emerald-100/80 px-3 py-1.5 rounded-xl border border-emerald-300 w-fit">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Catatan Verifikasi (Opsional untuk Setujui)
+                    </label>
+                    <input
+                      type="text"
+                      value={verifyNote}
+                      onChange={(e) => setVerifyNote(e.target.value)}
+                      placeholder="Contoh: Scan jelas, meterai Rp 10.000 & tanda tangan basah kedua pihak valid."
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:border-[#0b2046]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectScanError(null);
+                        setRejectScanReason('');
+                        setIsRejectScanModalOpen(true);
+                      }}
+                      disabled={isVerifyingScan}
+                      className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>Tolak / Minta Upload Ulang</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyScanDecision('approve', verifyNote)}
+                      disabled={isVerifyingScan}
+                      className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                    >
+                      {isVerifyingScan ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                      <span>{isVerifyingScan ? 'Memproses...' : 'Setujui & Sahkan Permanen (Approved)'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isUnderVerification && !canVerifyScan && (
+                <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-xs text-blue-900 flex items-center gap-3">
+                  <Clock className="w-5 h-5 text-blue-600 shrink-0" />
                   <span>
-                    Berkas Scan Fisik: <strong>{uploadedPhysicalDoc.name}</strong> ({uploadedPhysicalDoc.size})
-                  </span>
-                  <span className="text-[10px] text-emerald-700">
-                    • Diunggah: {new Date(uploadedPhysicalDoc.uploaded_at).toLocaleString('id-ID')}
+                    Berkas hasil scan Anda sedang dalam tahap <strong>Under Verification</strong> oleh Admin / Approver. Anda akan menerima notifikasi setelah diverifikasi.
                   </span>
                 </div>
               )}
             </div>
-          </div>
+          )}
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleDownloadPdf('manual')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors shadow-2xs cursor-pointer"
-              title="Unduh PDF Siap Cetak (Materai & TTD Basah)"
-            >
-              <Printer className="w-3.5 h-3.5 text-[#EE7623]" />
-              <span>Unduh Siap Cetak (Materai)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsUploadModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors shadow-2xs cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>{uploadedPhysicalDoc ? 'Perbarui Scan Berkas' : 'Unggah Berkas Fisik Ber-Materai'}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ACTION PANEL: TANDA TANGAN PIHAK PENERIMA (JIKA MENUNGGU TTD) */}
-      {isPending && (
-        <div className="bg-white rounded-2xl border-2 border-orange-300 shadow-md overflow-hidden animate-in fade-in space-y-0">
-          <div className="bg-[#003580] text-white p-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#EE7623] flex items-center justify-center text-white">
-                <PenTool className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm">Pengesahan & Tanda Tangan Pihak Penerima (Kepada)</h3>
-                <p className="text-[11px] text-blue-100">
-                  Konfirmasi penerimaan kredensial user aplikasi dengan validasi PIN digital resmi KAI
-                </p>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold bg-[#EE7623] px-2.5 py-0.5 rounded text-white uppercase tracking-wider">
-              AKSI PENGESAHAN
-            </span>
-          </div>
-
-          <form onSubmit={handleSignSecondParty} className="p-6 space-y-4 text-xs">
-            {/* Alert/Banner Info Ringkas untuk Dokumen Manual */}
-            {data.metode_ttd === 'manual' && (
-              <div className="p-4 bg-amber-50 border-2 border-amber-300 rounded-xl text-amber-900 flex items-start gap-3 shadow-2xs">
-                <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-bold text-xs uppercase tracking-wider text-amber-950">
-                      Informasi Serah Terima: Format Tanda Tangan Manual
-                    </h4>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-200 text-amber-900 border border-amber-300">
-                      Materai & TTD Basah
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                    Dokumen ini berformat <strong>Tanda Tangan Manual</strong>. Setelah Anda memasukkan PIN persetujuan di bawah ini untuk mencatat sah approval elektronik pada sistem, silakan unduh versi cetak (template manual) untuk ditempeli materai fisik dan ditandatangani basah.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Input PIN */}
-            <div className="bg-orange-50/80 border border-orange-200 rounded-xl p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-orange-600" />
-                <label className="font-bold text-slate-900 block">
-                  Konfirmasi PIN Otorisasi Tanda Tangan Digital (`signature_pin`) *
-                </label>
-              </div>
-              <div className="max-w-md">
-                <input
-                  type="password"
-                  maxLength={6}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="Masukkan 6-digit PIN tanda tangan Anda"
-                  className="w-full px-3.5 py-2.5 bg-white border border-orange-300 rounded-lg text-slate-900 font-mono text-sm tracking-widest font-bold focus:ring-2 focus:ring-[#EE7623] outline-none"
-                />
-              </div>
-              <p className="text-[11px] text-orange-950 leading-snug">
-                PIN digunakan untuk memvalidasi keabsahan identitas Anda sebagai penerima hak akses user aplikasi.
-              </p>
-            </div>
-
-            {/* Komponen Pemilih Tanda Tangan: 3 Opsi dengan Validasi Ketat */}
-            <SignatureSelector
-              mode={signatureMode}
-              setMode={setSignatureMode}
-              canvasRef={canvasRef}
-              hasDrawn={hasDrawnSignature}
-              setHasDrawn={setHasDrawnSignature}
-              selectedFile={selectedSignatureFile}
-              setSelectedFile={setSelectedSignatureFile}
-              hasServerSignature={hasServerSignature}
-              serverSignatureUrl={serverSignatureUrl}
-              user={user}
-            />
-
-            {/* Agreement Checkbox */}
-            <label className="flex items-start gap-2.5 pt-1 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={isAgreementChecked}
-                onChange={(e) => setIsAgreementChecked(e.target.checked)}
-                className="mt-0.5 rounded text-[#EE7623] focus:ring-0"
-              />
-              <span className="text-[11px] text-slate-700 leading-snug">
-                Saya menyatakan telah menerima kredensial user aplikasi dan bersedia mematuhi 3 butir ketentuan tanggung jawab serta sanksi penyalahgunaan yang tercantum dalam formulir ini.
+          {/* Riwayat Versi yang Dibatalkan (Void) bila ada */}
+          {voidVersions.length > 0 && (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5 text-xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Riwayat Versi Dibatalkan (VOID)
               </span>
-            </label>
-
-            {/* Error Message */}
-            {signError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-xs font-semibold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{signError}</span>
-              </div>
-            )}
-
-            {/* Submit Action */}
-            <div className="pt-2 flex justify-end">
-              <button
-                type="submit"
-                disabled={isSigning || !pinInput.trim() || !isAgreementChecked}
-                className="px-7 py-2.5 text-xs font-bold text-white bg-[#EE7623] hover:bg-[#d96515] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-all flex items-center gap-2 shadow-md active:scale-98"
-              >
-                {isSigning ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4 stroke-[2.5]" />
-                )}
-                Validasi PIN & Tandatangani BAST User Aplikasi
-              </button>
+              {voidVersions.map((v, i) => (
+                <div key={i} className="text-[11px] text-slate-600 flex flex-wrap justify-between gap-2">
+                  <span>
+                    Versi {v.version} (<span className="font-mono">{v.qr_code_id}</span>) — Dibatalkan oleh {v.voided_by || 'User'}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {v.voided_at ? new Date(v.voided_at).toLocaleString('id-ID') : ''}
+                  </span>
+                </div>
+              ))}
             </div>
-          </form>
-        </div>
-      )}
+          )}
         </div>
       )}
 
@@ -905,56 +1300,24 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
       {activeTab === 'pratinjau' && (
         /* LEMBAR PRATINJAU PDF ASLI DARI BACKEND */
         <div className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden flex flex-col h-[85vh] relative">
-          <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 text-xs font-semibold text-slate-600 shrink-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#003580]" />
-                <span className="font-bold text-slate-800">Template Pratinjau:</span>
-              </div>
-
-              {/* Segmented Control Switcher */}
-              <div className="flex bg-slate-200 p-1 rounded-xl text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewTemplate('ho02');
-                    setIsIframeLoading(true);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
-                    previewTemplate === 'ho02'
-                      ? 'bg-white text-[#003580] shadow-2xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#003580]" />
-                  <span>Versi Digital (ho02.blade.php)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewTemplate('manual');
-                    setIsIframeLoading(true);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
-                    previewTemplate === 'manual'
-                      ? 'bg-white text-[#EE7623] shadow-2xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#EE7623]" />
-                  <span>Versi Siap Cetak (ho02_manual.blade.php)</span>
-                </button>
-              </div>
+          <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 text-xs font-semibold text-slate-600 shrink-0">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#003580]" />
+              <span className="font-bold text-slate-800">
+                Pratinjau Dokumen Resmi PDF — BAST User Aplikasi
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#EE7623] border border-orange-200 text-[10px] font-bold">
+                Versi {docVersion} • Siap Cetak
+              </span>
             </div>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleDownloadPdf(previewTemplate)}
+                onClick={() => handleDownloadPdf('manual')}
                 className="text-[#003580] hover:underline flex items-center gap-1 font-bold cursor-pointer text-xs"
               >
-                <Download className="w-3.5 h-3.5" /> Buka / Simpan File PDF ({previewTemplate === 'manual' ? 'Manual' : 'Digital'})
+                <Download className="w-3.5 h-3.5" /> Buka / Simpan File PDF
               </button>
             </div>
           </div>
@@ -963,14 +1326,14 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-50 z-10 text-slate-500">
                 <Loader2 className="w-7 h-7 animate-spin text-[#003580]" />
                 <span className="text-xs font-medium">
-                  Memuat lembar PDF template {previewTemplate === 'manual' ? 'Manual (ho02_manual.blade.php)' : 'Digital (ho02.blade.php)'}...
+                  Memuat pratinjau dokumen PDF resmi BAST User Aplikasi...
                 </span>
               </div>
             )}
             {pdfUrl ? (
               <iframe
-                key={previewTemplate}
-                src={pdfUrl}
+                key={`manual-${docVersion}`}
+                src={api.getDocumentPdfUrl(doc.id, true, 'manual')}
                 title="BAST User Aplikasi PDF Sheet"
                 onLoad={() => setIsIframeLoading(false)}
                 className="w-full h-full border-0 bg-white"
@@ -1005,7 +1368,7 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
               </div>
               <div>
                 <span className="text-slate-400 block mb-0.5">Masa Aktif User</span>
-                <span className="font-semibold text-slate-800">{masaAktif.mulai} s/d {masaAktif.selesai}</span>
+                <span className="font-semibold text-slate-800">{masaAktifDisplay}</span>
               </div>
             </div>
             {keperluan && (
@@ -1187,6 +1550,12 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
                 />
               </div>
 
+              {uploadError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
+                  {uploadError}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
@@ -1201,7 +1570,76 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
                   className="px-5 py-2 text-xs font-bold text-white bg-[#003580] hover:bg-[#002760] disabled:opacity-50 rounded-xl flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   {isUploadingPhysical ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                  <span>Simpan Berkas Fisik</span>
+                  <span>Unggah &amp; Kirim untuk Verifikasi</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Penolakan Scan (Approver) */}
+      {isRejectScanModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+            <div className="px-6 py-4 bg-rose-700 text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm flex items-center gap-2">
+                <XCircle className="w-4 h-4" />
+                <span>Tolak Hasil Scan (Minta Upload Ulang)</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsRejectScanModalOpen(false)}
+                className="p-1 hover:bg-white/10 rounded-lg text-rose-100 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!rejectScanReason.trim()) {
+                  setRejectScanError('Alasan penolakan wajib diisi.');
+                  return;
+                }
+                handleVerifyScanDecision('reject', rejectScanReason.trim());
+              }}
+              className="p-6 space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Alasan Penolakan <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={4}
+                  value={rejectScanReason}
+                  onChange={(e) => setRejectScanReason(e.target.value)}
+                  placeholder="Contoh: Hasil scan buram, meterai Rp 10.000 belum ditempel, atau tanda tangan basah belum lengkap..."
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  autoFocus
+                  required
+                />
+              </div>
+              {rejectScanError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
+                  {rejectScanError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsRejectScanModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isVerifyingScan}
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {isVerifyingScan ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <XCircle className="w-3.5 h-3.5" />}
+                  <span>{isVerifyingScan ? 'Memproses...' : 'Tolak & Minta Upload Ulang'}</span>
                 </button>
               </div>
             </form>

@@ -748,6 +748,52 @@ export const api = {
     })
   },
 
+  // Alur Tanda Tangan Basah (Wet Signature) BAST User Aplikasi (HO-02)
+  async generateWetDocument(id) {
+    return request(`/documents/${id}/generate-wet`, {
+      method: 'POST',
+    })
+  },
+
+  async resetWetToDraft(id) {
+    return request(`/documents/${id}/reset-draft`, {
+      method: 'POST',
+    })
+  },
+
+  async uploadWetScan(id, file, notes = '') {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (notes && notes.trim()) {
+      formData.append('notes', notes.trim())
+    }
+    return request(`/documents/${id}/upload-scan`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+
+  async fetchWetScanBlob(id, download = false) {
+    const token = getToken()
+    const query = download ? '?download=1' : ''
+    const res = await fetch(`${API_BASE_URL}/documents/${id}/scan${query}`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    })
+    if (!res.ok) {
+      throw new Error('Gagal memuat berkas hasil scan dari server.')
+    }
+    return res.blob()
+  },
+
+  async verifyWetScan(id, decision, note = '') {
+    return request(`/documents/${id}/verify-scan`, {
+      method: 'POST',
+      body: { decision, note },
+    })
+  },
+
   // Super Admin: manajemen user & activity log
   async getVisitors(params = {}) {
     const query = new URLSearchParams(params).toString()

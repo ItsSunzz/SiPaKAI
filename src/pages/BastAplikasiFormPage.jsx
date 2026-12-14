@@ -19,7 +19,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { syncIsoDateWithRef } from '../utils/referenceDate';
+import { syncIsoDateWithRef, formatIsoToIndoDate } from '../utils/referenceDate';
 import DocumentImportActions from '../components/DocumentImportActions';
 import Dsp01PullModal from '../components/Dsp01PullModal';
 
@@ -613,34 +613,29 @@ export default function BastAplikasiFormPage({ user }) {
     else setIsSubmitting(true);
 
     try {
-      const payload = buildPayload(asDraft);
+      // Selalu simpan sebagai draft terlebih dahulu agar alur tanda tangan basah tidak meminta PIN digital
+      const draftPayload = buildPayload(true);
+      let targetDocId = id;
 
       if (isEditMode && id) {
-        if (docStatus === 'rejected' && !asDraft) {
-          await api.reviseDocument(id, {
-            data: payload.data,
-            items: payload.items,
-            catatan_revisi: 'Telah diperbaiki dan diajukan ulang melalui formulir BAST User Aplikasi',
-          });
-          showToast('Revisi BAST User Aplikasi berhasil dikirim ulang ke Verifikator 1.');
-        } else {
-          await api.updateDocument(id, payload);
-          if (!asDraft) await api.submitDocument(id).catch(() => null);
-          showToast(
-            asDraft
-              ? 'Perubahan draf BAST User Aplikasi berhasil disimpan.'
-              : 'BAST User Aplikasi berhasil diperbarui dan diajukan.'
-          );
-        }
+        await api.updateDocument(id, draftPayload);
       } else {
-        await api.createDocument(payload);
-        showToast(
-          asDraft
-            ? 'Draf BAST User Aplikasi berhasil disimpan.'
-            : 'BAST User Aplikasi berhasil disahkan dan dikirim ke pihak penerima.'
-        );
+        const createdRes = await api.createDocument(draftPayload);
+        targetDocId = createdRes?.document?.id || createdRes?.data?.id || createdRes?.id;
       }
-      setTimeout(() => navigate('/bast-aplikasi'), 1200);
+
+      if (!asDraft && targetDocId) {
+        await api.generateWetDocument(targetDocId);
+        showToast('Dokumen berhasil di-generate & dikunci (Awaiting Wet Signature). Silakan unduh PDF untuk tanda tangan basah.');
+        setTimeout(() => navigate(`/bast-aplikasi/${targetDocId}`), 900);
+      } else {
+        showToast(
+          isEditMode
+            ? 'Perubahan draf BAST User Aplikasi berhasil disimpan.'
+            : 'Draf BAST User Aplikasi berhasil disimpan.'
+        );
+        setTimeout(() => navigate('/bast-aplikasi'), 900);
+      }
     } catch (err) {
       console.error('Submit BAST User error:', err);
       const detailError = err.errors
@@ -1323,6 +1318,11 @@ export default function BastAplikasiFormPage({ user }) {
                 aria-label="Masa aktif sampai (kedaluwarsa)"
                 className="px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
               />
+              {masaAktif.mulai && (
+                <span className="text-[11px] text-slate-600 font-medium ml-1">
+                  ({formatIsoToIndoDate(masaAktif.mulai)} s/d {formatIsoToIndoDate(masaAktif.selesai || masaAktif.sampai)})
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1364,26 +1364,6 @@ export default function BastAplikasiFormPage({ user }) {
 
           {/* Kanan: blok tanda tangan 2 pihak */}
           <div className="md:col-span-7 flex flex-col text-xs text-black bg-white">
-            <div className="flex items-center justify-center gap-1 font-medium text-xs mb-1">
-              <input
-                type="text"
-                value={docMeta.kota_pengesahan}
-                onChange={(e) => updateMeta('kota_pengesahan', e.target.value)}
-                aria-label="Kota pengesahan"
-                className="w-24 text-right px-1 py-0.5 border-b border-transparent hover:border-slate-300 focus:border-black focus:outline-none bg-transparent"
-                placeholder="Kota"
-              />
-              <span>,</span>
-              <input
-                type="text"
-                value={docMeta.tanggal_pelaksanaan}
-                onChange={(e) => updateMeta('tanggal_pelaksanaan', e.target.value)}
-                aria-label="Tanggal pengesahan"
-                className="w-40 px-1 py-0.5 border-b border-transparent hover:border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
-                placeholder="Tanggal"
-              />
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
               <div className="flex flex-col items-center text-center">
                 <div className="font-bold text-[11px] text-black">Yang Menyerahkan,</div>
@@ -1400,7 +1380,7 @@ export default function BastAplikasiFormPage({ user }) {
                 <div className="text-[10px] text-slate-600">(Pihak II)</div>
                 <div className="relative h-24 w-full flex items-center justify-center">
                   <div className="w-20 h-11 border border-dashed border-slate-500 flex items-center justify-center text-center text-[10px] text-slate-700 leading-tight">
-                    Materai<br />Rp. 6.000
+                    Meterai<br />Rp 10.000
                   </div>
                 </div>
                 <div className="w-full max-w-[230px] border-t border-slate-400 pt-1.5 text-[10px] leading-tight">
@@ -1418,7 +1398,7 @@ export default function BastAplikasiFormPage({ user }) {
 
             <p className="pt-4 text-[11px] text-slate-600 leading-snug flex items-start gap-1.5">
               <Info className="w-3.5 h-3.5 text-[#f05a22] shrink-0 mt-0.5" />
-              <span>Tanda tangan dibubuhkan secara basah pada dokumen cetak. Gunakan tombol <strong>Pratinjau</strong> untuk mengunduh PDF yang siap dicetak.</span>
+              <span>Setelah data dipastikan benar, klik <strong>Generate Dokumen</strong> untuk mengunci form, mencetak PDF ber-QR Code, menempel meterai Rp 10.000 &amp; tanda tangan basah, lalu mengunggah hasil scan.</span>
             </p>
           </div>
         </div>
@@ -1437,7 +1417,7 @@ export default function BastAplikasiFormPage({ user }) {
             onClick={() => handleOpenPreviewPdf()}
             className="px-5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-md shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
           >
-            <FileText className="w-3.5 h-3.5 text-sky-600" /> Pratinjau
+            <FileText className="w-3.5 h-3.5 text-sky-600" /> Pratinjau PDF
           </button>
           <button
             type="button"
@@ -1455,11 +1435,7 @@ export default function BastAplikasiFormPage({ user }) {
           >
             {isSubmitting
               ? 'Memproses...'
-              : isRevisionMode
-                ? 'Perbarui & Kirim Ulang'
-                : isEditMode
-                  ? 'Perbarui & Terbitkan'
-                  : 'Terbitkan BAST'}
+              : 'Generate Dokumen'}
           </button>
         </div>
       </div>
