@@ -30,6 +30,11 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { api } from '../services/api';
+import {
+  formatIsoToIndoDate,
+  parseIndoOrIsoToIso,
+  syncIsoDateWithRef,
+} from '../utils/referenceDate';
 import DocumentImportActions from '../components/DocumentImportActions';
 import MasterAssetPickerModal, { normalizeMasterAsset, getStatusCiBadge } from '../components/MasterAssetPickerModal';
 
@@ -79,10 +84,8 @@ export default function PemusnahanFormPage({ user }) {
   ]);
   const [reference, setReference] = useState('');
   const [businessArea, setBusinessArea] = useState('B060');
-  const [docDate, setDocDate] = useState(() => {
-    const d = new Date();
-    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-  });
+  const [docIsoDate, setDocIsoDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [docDate, setDocDate] = useState(() => formatIsoToIndoDate(new Date().toISOString().split('T')[0]));
   const [catatan, setCatatan] = useState('');
   const [isFetchingRef, setIsFetchingRef] = useState(false);
 
@@ -107,24 +110,47 @@ export default function PemusnahanFormPage({ user }) {
 
   const isRevisionMode = isEditMode && (isRevisiRoute || docStatus === 'rejected' || docStatus === 'ditolak');
 
-  // Ambil Nomor Referensi Otomatis dari Backend
-  const fetchAutoReferenceNumber = async () => {
+  // Ambil Nomor Referensi Otomatis dari Backend berdasarkan bulan & tahun tanggal dokumen
+  const fetchAutoReferenceNumber = async (targetIsoDate = docIsoDate) => {
     try {
       setIsFetchingRef(true);
-      const res = await api.getReferenceNumber('dsp01');
+      const res = await api.getReferenceNumber('dsp01', targetIsoDate);
       const generated = res?.nomor_referensi || res?.reference_number || res?.number;
       if (generated) {
         setReference(generated);
+        const syncedIso = syncIsoDateWithRef(targetIsoDate, generated);
+        if (syncedIso && syncedIso !== targetIsoDate) {
+          setDocIsoDate(syncedIso);
+          setDocDate(formatIsoToIndoDate(syncedIso));
+        }
       }
     } catch (err) {
       console.warn('Gagal mengambil nomor referensi otomatis dari backend:', err);
-      // Fallback format resmi jika backend offline
-      const now = new Date();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const y = now.getFullYear();
-      setReference(`PMH/${m}/${y}/0001`);
     } finally {
       setIsFetchingRef(false);
+    }
+  };
+
+  const handleReferenceChange = (val) => {
+    setReference(val);
+    const syncedIso = syncIsoDateWithRef(docIsoDate, val);
+    if (syncedIso && syncedIso !== docIsoDate) {
+      setDocIsoDate(syncedIso);
+      setDocDate(formatIsoToIndoDate(syncedIso));
+    }
+  };
+
+  const handleIsoDateChange = (newIso) => {
+    if (!newIso) return;
+    setDocIsoDate(newIso);
+    setDocDate(formatIsoToIndoDate(newIso));
+  };
+
+  const handleDocDateTextChange = (val) => {
+    setDocDate(val);
+    const parsed = parseIndoOrIsoToIso(val);
+    if (parsed && parsed !== docIsoDate) {
+      setDocIsoDate(parsed);
     }
   };
 
@@ -142,12 +168,13 @@ export default function PemusnahanFormPage({ user }) {
     }
   }, [user, isEditMode]);
 
-  // Ambil nomor referensi otomatis dari backend saat buat dokumen baru
+  // Ambil nomor referensi otomatis dari backend setiap kali bulan/tahun tanggal berubah (mode buat baru)
+  const docYearMonth = (docIsoDate || '').slice(0, 7);
   useEffect(() => {
-    if (!isEditMode && !reference) {
-      fetchAutoReferenceNumber();
+    if (!isEditMode && docIsoDate) {
+      fetchAutoReferenceNumber(docIsoDate);
     }
-  }, [isEditMode]);
+  }, [isEditMode, docYearMonth]);
 
   // Load master assets for autosuggest and extract distinct sites purely from database
   useEffect(() => {
@@ -355,7 +382,9 @@ export default function PemusnahanFormPage({ user }) {
           if (d.kop_judul) setKopJudul(d.kop_judul);
           if (d.tanggal_permohonan) {
             try {
-              setDocDate(new Date(d.tanggal_permohonan).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
+              const iso = parseIndoOrIsoToIso(d.tanggal_permohonan);
+              setDocIsoDate(iso);
+              setDocDate(formatIsoToIndoDate(iso));
             } catch (e) {}
           }
 
@@ -563,7 +592,7 @@ export default function PemusnahanFormPage({ user }) {
           ? `Revisi Permohonan (#${nextRevisiCount}): ${revisionNote.trim()}`
           : undefined,
         data: {
-          tanggal_permohonan: docDate || existingDoc?.data?.tanggal_permohonan || new Date().toISOString().split('T')[0],
+          tanggal_permohonan: docIsoDate || parseIndoOrIsoToIso(docDate) || existingDoc?.data?.tanggal_permohonan || new Date().toISOString().split('T')[0],
           nama_pemohon: namaPemohon || user?.name || 'Petugas',
           nip_pemohon: nipPemohon || user?.nip || '-',
           unit_kerja: unitKerja && unitKerja.trim() ? unitKerja.trim() : null,
@@ -626,7 +655,7 @@ export default function PemusnahanFormPage({ user }) {
               approver_id: v1Num,
               note: isRevisionMode
                 ? `Revisi Permohonan (#${nextRevisiCount}): ${revisionNote.trim()}`
-                : 'Mengajukan permohonan pemusnahan aset TI (DSP-01).',
+                : 'Mengajukan permohonan pemusnahan aset TI.',
             }).catch(() => null);
             if (subRes) resDoc = subRes;
           }
@@ -677,8 +706,8 @@ export default function PemusnahanFormPage({ user }) {
         setDraftSavedAt(new Date());
         setSubmitSuccess(
           isRevisionMode
-            ? 'Draf perbaikan revisi permohonan pemusnahan aset (DSP-01) berhasil disimpan.'
-            : 'Draf permohonan pemusnahan aset (DSP-01) berhasil disimpan.'
+            ? 'Draf perbaikan revisi permohonan pemusnahan aset berhasil disimpan.'
+            : 'Draf permohonan pemusnahan aset berhasil disimpan.'
         );
         setTimeout(() => {
           navigate(createdDocId ? `/pemusnahan/${createdDocId}` : '/pemusnahan');
@@ -749,40 +778,11 @@ export default function PemusnahanFormPage({ user }) {
               : 'Formulir ini digunakan oleh unit kerja untuk mengajukan permohonan disposisi/pemusnahan aset TI PT Kereta Api Indonesia (Persero).'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          <DocumentImportActions
-            type="dsp01"
-            mode="form"
-            onPreviewData={(importedData, importedItems) => {
-              if (importedData?.nomor_referensi) setReference(importedData.nomor_referensi);
-              if (Array.isArray(importedItems) && importedItems.length > 0) {
-                setAssets(
-                  importedItems.map((it, idx) => {
-                    const jRaw = it.jenis_aset || it.jenis || '';
-                    let jNorm = 'Fisik';
-                    if (jRaw.includes('Jaringan')) jNorm = 'Jaringan';
-                    else if (jRaw.includes('HC') || jRaw.includes('Hardcopy')) jNorm = 'Informasi (HC)';
-                    else if (jRaw.includes('SC') || jRaw.includes('Softcopy') || jRaw.includes('Lisensi') || jRaw.includes('Software') || jRaw.includes('Informasi')) jNorm = 'Informasi (SC)';
-                    return {
-                      id: Date.now() + idx,
-                      nama: it.nama_aset || it.nama || '',
-                      jenis: jNorm,
-                      sn: it.id_aset || it.no_inventaris || it.sn || it.kode_aset || '',
-                      alasan: it.alasan_pemusnahan || it.alasan || it.keterangan || '',
-                    };
-                  })
-                );
-              }
-              setSubmitSuccess('Data hasil import berhasil dimuat ke dalam formulir DSP-01.');
-            }}
-            onDraftCreated={(doc) => {
-              const newId = doc?.id || doc?.document?.id;
-              navigate(newId ? `/pemusnahan/${newId}` : '/pemusnahan');
-            }}
-          />
+        <div className="flex items-center self-start md:self-center shrink-0">
           <button
+            type="button"
             onClick={() => navigate('/pemusnahan')}
-            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors"
+            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
           >
             ← Kembali ke Daftar
           </button>
@@ -797,10 +797,10 @@ export default function PemusnahanFormPage({ user }) {
           <span className={`w-2.5 h-2.5 rounded-full animate-pulse ${isRevisionMode ? 'bg-rose-600' : 'bg-orange-600'}`}></span>
           <span className="text-sm font-bold text-[#0b2046]">
             Mode Aktif: {isRevisionMode
-              ? 'Formulir Revisi Permohonan Pemusnahan Aset TI [DSP - 01]'
+              ? 'Formulir Revisi Permohonan Pemusnahan Aset TI'
               : isEditMode
-              ? 'Sunting Draf Permohonan Pemusnahan Aset TI [DSP - 01]'
-              : 'Formulir Permohonan Pemusnahan Aset TI [DSP - 01]'}
+              ? 'Sunting Draf Permohonan Pemusnahan Aset TI'
+              : 'Formulir Permohonan Pemusnahan Aset TI'}
           </span>
         </div>
         <div className={`px-2.5 py-1 text-xs font-extrabold rounded tracking-wide w-fit ${
@@ -819,7 +819,7 @@ export default function PemusnahanFormPage({ user }) {
           <span>
             {isRevisionMode
               ? 'Setelah direvisi, permohonan akan diajukan ulang mulai dari Verifikator Tahap 1.'
-              : 'Pengajuan akan melewati 3 tingkat verifikasi sebelum disahkan menjadi Berita Acara [DSP-02].'}
+              : 'Pengajuan akan melewati 3 tingkat verifikasi sebelum disahkan menjadi Berita Acara Pemusnahan.'}
           </span>
         </div>
       </div>
@@ -1075,7 +1075,7 @@ export default function PemusnahanFormPage({ user }) {
 
           {/* 2. KOTAK PARAMETER (No. Ref Otomatis Backend, Tanggal, Business Area Otomatis & Editable) */}
           <div className="border border-black p-3.5 my-4 space-y-2.5 text-xs text-black bg-white">
-            {/* No. Ref dengan Tombol Ambil Otomatis dari Backend */}
+            {/* No. Ref Otomatis dari Backend */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
               <span className="w-28 font-semibold text-black">No. Ref</span>
               <span className="hidden sm:inline font-semibold">:</span>
@@ -1083,38 +1083,33 @@ export default function PemusnahanFormPage({ user }) {
                 <input
                   type="text"
                   value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                  placeholder="Contoh: ND.TI/PUSAT/X/2026/0122 atau PMH/11/2026/0001"
+                  onChange={(e) => handleReferenceChange(e.target.value)}
+                  placeholder={isFetchingRef ? 'Memuat No. Ref...' : 'No. Referensi'}
                   className="flex-1 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black font-mono"
                 />
-                <button
-                  type="button"
-                  onClick={fetchAutoReferenceNumber}
-                  disabled={isFetchingRef}
-                  title="Ambil Nomor Referensi Otomatis dari Backend"
-                  className="px-2 py-1 bg-orange-50 hover:bg-orange-100 text-[#0b2046] border border-orange-200 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  {isFetchingRef ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-[#f05a22]" />
-                  ) : (
-                    <Sparkles className="w-3 h-3 text-[#f05a22]" />
-                  )}
-                  <span>Ambil No. Otomatis</span>
-                </button>
               </div>
             </div>
 
-            {/* Tanggal */}
+            {/* Tanggal (disinkronkan dengan bulan/tahun No. Ref) */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
               <span className="w-28 font-semibold text-black">Tanggal</span>
               <span className="hidden sm:inline font-semibold">:</span>
-              <input
-                type="text"
-                value={docDate}
-                onChange={(e) => setDocDate(e.target.value)}
-                placeholder="Tanggal dokumen (contoh: 20 November 2026)"
-                className="flex-1 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black"
-              />
+              <div className="flex-1 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={docDate}
+                  onChange={(e) => handleDocDateTextChange(e.target.value)}
+                  placeholder="Tanggal dokumen (contoh: 14 Desember 2026)"
+                  className="flex-1 px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-black"
+                />
+                <input
+                  type="date"
+                  value={docIsoDate}
+                  onChange={(e) => handleIsoDateChange(e.target.value)}
+                  title="Pilih Tanggal Permohonan"
+                  className="print:hidden text-[11px] text-slate-600 bg-transparent border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-black cursor-pointer"
+                />
+              </div>
             </div>
 
             {/* Business Area (Hanya B060 tanpa dropdown & masih bisa diedit) */}
@@ -1140,7 +1135,7 @@ export default function PemusnahanFormPage({ user }) {
                 <input
                   type="text"
                   value={docDate}
-                  onChange={(e) => setDocDate(e.target.value)}
+                  onChange={(e) => handleDocDateTextChange(e.target.value)}
                   className="flex-1 max-w-sm px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium"
                 />
               </div>
@@ -1168,53 +1163,13 @@ export default function PemusnahanFormPage({ user }) {
               <span className="sm:col-span-2 font-semibold">Unit Kerja</span>
               <div className="sm:col-span-10 flex flex-wrap items-center gap-2">
                 <span>:</span>
-                {/* Dropdown Mengambil Database Site+ & Opsi Kosong Sama Sekali */}
-                <select
-                  value={isCustomUnitKerja ? '__custom__' : (unitKerja || '')}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === '__custom__') {
-                      setIsCustomUnitKerja(true);
-                    } else {
-                      setIsCustomUnitKerja(false);
-                      setUnitKerja(val);
-                    }
-                  }}
-                  className="px-2 py-1 border border-slate-300 rounded focus:border-black focus:outline-none bg-white font-medium text-xs max-w-sm"
-                >
-                  <option value="">-- Tidak Diisi (Kosong) --</option>
-                  {availableSites.map((st) => (
-                    <option key={st} value={st}>
-                      📍 {st}
-                    </option>
-                  ))}
-                  <option value="__custom__">✏️ Ketik Manual / Custom...</option>
-                </select>
-
-                {/* Input Teks Manual jika user memilih custom atau ingin mengedit */}
-                {isCustomUnitKerja && (
-                  <input
-                    type="text"
-                    value={unitKerja}
-                    onChange={(e) => setUnitKerja(e.target.value)}
-                    placeholder="Ketik nama unit kerja..."
-                    className="flex-1 min-w-[200px] px-2 py-1 border border-slate-300 rounded text-xs focus:border-black focus:outline-none bg-white font-medium"
-                  />
-                )}
-
-                {unitKerja && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUnitKerja('');
-                      setIsCustomUnitKerja(false);
-                    }}
-                    className="text-[11px] text-slate-500 hover:text-rose-600 underline cursor-pointer ml-1"
-                    title="Kosongkan Unit Kerja"
-                  >
-                    Kosongkan
-                  </button>
-                )}
+                <input
+                  type="text"
+                  value={unitKerja}
+                  onChange={(e) => setUnitKerja(e.target.value)}
+                  placeholder="Ketik unit kerja (opsional)..."
+                  className="flex-1 max-w-sm px-2 py-0.5 border-b border-slate-300 focus:border-black focus:outline-none bg-transparent font-medium text-xs text-black"
+                />
               </div>
             </div>
 

@@ -25,25 +25,21 @@ import {
   ModuleListBanner,
   ModuleActionBar,
   ModuleStatCards,
+  ModuleStatusNotices,
   downloadBackendPdfTemplate,
 } from '../components/ModuleListHeader';
 
-// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+// Cek apakah dokumen sudah selesai disetujui oleh backend
 const isFullyApprovedDoc = (doc) => {
   const st = String(doc?.status || '').toLowerCase();
   const docData = doc?.data || {};
-  const statusApproved =
+  return (
     st === 'approved' ||
     st === 'signed' ||
     st === 'selesai' ||
-    Boolean(docData.penerima_signed_at);
-  if (!statusApproved) return false;
-  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
-    return doc.verification_steps.every(
-      (step) => String(step.status || '').toLowerCase() === 'approved'
-    );
-  }
-  return true;
+    st === 'disetujui' ||
+    Boolean(docData.penerima_signed_at)
+  );
 };
 
 export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }) {
@@ -68,7 +64,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [businessAreaFilter, setBusinessAreaFilter] = useState('all');
+  const [businessAreaFilter, setBusinessAreaFilter] = useState('');
   const [actionNotice, setActionNotice] = useState(null);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
@@ -79,7 +75,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
         'ho02',
         'Template-HO02-Berita-Acara-Serah-Terima-User-Aplikasi.doc'
       );
-      showToast('Template Berita Acara Serah Terima User Aplikasi (HO-02) (.doc) berhasil diunduh.');
+      showToast('Template Berita Acara Serah Terima User Aplikasi (.doc) berhasil diunduh.');
     } catch (err) {
       alert(err?.message || 'Gagal mengunduh template dari backend.');
     } finally {
@@ -205,7 +201,9 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
             (status === 'rejected' || status === 'ditolak'));
 
     const matchBa =
-      businessAreaFilter === 'all' || doc.business_area === businessAreaFilter;
+      !businessAreaFilter.trim() ||
+      (doc.business_area || '').toLowerCase().includes(businessAreaFilter.trim().toLowerCase()) ||
+      (doc.penerima_unit || '').toLowerCase().includes(businessAreaFilter.trim().toLowerCase());
 
     return matchSearch && matchStatus && matchBa;
   });
@@ -274,7 +272,7 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
       <ModuleActionBar
         onDownloadTemplate={handleDownloadTemplate}
         isDownloadingTemplate={isDownloadingTemplate}
-        downloadTitle="Unduh Template Resmi Word (.doc) Berita Acara Serah Terima User Aplikasi (HO-02)"
+        downloadTitle="Unduh Template Resmi Word (.doc) Berita Acara Serah Terima User Aplikasi"
         onRefresh={loadDocuments}
         isLoading={isLoading}
         onCreate={() =>
@@ -326,6 +324,16 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
         }}
       />
 
+      {/* Notice for Rejected & Draft Documents (Tab 1) */}
+      <ModuleStatusNotices
+        activeTab={activeTab}
+        rejectedCount={rejectedCount}
+        draftCount={draftCount}
+        statusFilter={statusFilter}
+        onToggleFilter={setStatusFilter}
+        moduleLabel="BAST User Aplikasi"
+      />
+
       {/* Filter and Search Bar */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[260px]">
@@ -355,36 +363,33 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
                 Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
               </option>
               <option value="in_review">Menunggu Persetujuan / TTD</option>
-              <option value="rejected">Ditolak / Revisi</option>
+              <option value="rejected">
+                Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
+              </option>
             </select>
             <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         )}
 
         <div className="relative">
-          <select
+          <input
+            type="text"
             value={businessAreaFilter}
             onChange={(e) => setBusinessAreaFilter(e.target.value)}
-            className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[190px]"
-          >
-            <option value="all">Semua Business Area</option>
-            <option value="BA-0100">BA-0100 (Kantor Pusat)</option>
-            <option value="BA-0200">BA-0200 (Daop 1 Jakarta)</option>
-            <option value="BA-0600">BA-0600 (Daop 6 Yogyakarta)</option>
-            <option value="BA-0800">BA-0800 (Daop 8 Surabaya)</option>
-          </select>
-          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            placeholder="Filter Wilayah / Unit..."
+            className="h-11 px-4 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 min-w-[190px]"
+          />
         </div>
 
         {(searchQuery ||
           statusFilter !== 'all' ||
-          businessAreaFilter !== 'all') && (
+          businessAreaFilter.trim()) && (
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               setStatusFilter('all');
-              setBusinessAreaFilter('all');
+              setBusinessAreaFilter('');
             }}
             className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
@@ -487,8 +492,8 @@ export default function BastAplikasiListPage({ user, defaultTab = 'permohonan' }
                         }`}
                       >
                         {activeTab === 'permohonan'
-                          ? 'HO-02: Permohonan'
-                          : 'HO-02: Arsip Berita Acara'}
+                          ? 'Permohonan'
+                          : 'Arsip Berita Acara'}
                       </span>
                     </td>
 

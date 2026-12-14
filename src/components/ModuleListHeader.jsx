@@ -8,6 +8,7 @@ import {
   Download,
   RefreshCw,
   FilePlus,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -286,4 +287,83 @@ export async function downloadBackendPdfTemplate(type, filename) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Banner notifikasi seragam untuk dokumen Ditolak (perlu revisi) & Draf tersimpan
+ * pada Tab 1 (Daftar Permohonan) di seluruh modul.
+ */
+export function ModuleStatusNotices({
+  activeTab,
+  rejectedCount = 0,
+  draftCount = 0,
+  statusFilter,
+  onToggleFilter,
+  moduleLabel = 'Dokumen',
+}) {
+  if (activeTab !== 'permohonan') return null;
+
+  return (
+    <>
+      {rejectedCount > 0 && (
+        <div className="bg-rose-50/90 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <RotateCcw className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-rose-900">
+                Terdapat {rejectedCount} Dokumen {moduleLabel} yang Ditolak &amp; Memerlukan Revisi
+              </h4>
+              <p className="text-[11px] text-rose-700 mt-0.5">
+                Buka dokumen yang ditolak untuk melihat catatan verifikator dan mengajukan ulang revisi.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onToggleFilter(statusFilter === 'rejected' ? 'all' : 'rejected')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors shrink-0 cursor-pointer ${
+              statusFilter === 'rejected'
+                ? 'bg-rose-600 text-white'
+                : 'bg-white border border-rose-300 text-rose-800 hover:bg-rose-100'
+            }`}
+          >
+            {statusFilter === 'rejected'
+              ? 'Tampilkan Semua'
+              : `Lihat Dokumen Ditolak (${rejectedCount})`}
+          </button>
+        </div>
+      )}
+
+      {draftCount > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-amber-900">
+                Tersimpan {draftCount} Dokumen Draf {moduleLabel}
+              </h4>
+              <p className="text-[11px] text-amber-700 mt-0.5">
+                Dokumen draf belum diajukan ke Verifikator. Anda dapat membuka dan melanjutkan penyuntingan kapan saja.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onToggleFilter(statusFilter === 'draft' ? 'all' : 'draft')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors shrink-0 cursor-pointer ${
+              statusFilter === 'draft'
+                ? 'bg-amber-600 text-white'
+                : 'bg-white border border-amber-300 text-amber-800 hover:bg-amber-100'
+            }`}
+          >
+            {statusFilter === 'draft' ? 'Tampilkan Semua' : `Filter Draf (${draftCount})`}
+          </button>
+        </div>
+      )}
+    </>
+  );
 }

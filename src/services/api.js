@@ -369,12 +369,12 @@ export const api = {
     })
   },
 
-  async actionDocument(id, { action, notes = '', next_approver_id = null, pin = null }) {
+  async actionDocument(id, { action, notes = '', note = '', next_approver_id = null, pin = null }) {
     return request(`/documents/${id}/action`, {
       method: 'POST',
       body: {
         action,
-        note: notes,
+        note: note || notes || '',
         next_approver_id,
         pin,
       },

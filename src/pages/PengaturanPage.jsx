@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   User, 
   ShieldCheck, 
@@ -9,6 +9,7 @@ import {
   AlertCircle, 
   RefreshCw, 
   PenTool, 
+  Eraser,
   Lock,
   Building,
   Check,
@@ -29,10 +30,87 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
   const [isLoading, setIsLoading] = useState(true);
   
   // Signature States
+  const [signatureMode, setSignatureMode] = useState('draw'); // 'draw' | 'upload'
   const [signaturePreview, setSignaturePreview] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [hasDrawnSignature, setHasDrawnSignature] = useState(false);
   const [hasServerSignature, setHasServerSignature] = useState(false);
   const [serverSignatureUrl, setServerSignatureUrl] = useState(null);
+  const canvasRef = useRef(null);
+  const isDrawingRef = useRef(false);
+
+  // Canvas drawing helpers
+  const getCanvasCoords = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * (canvas.width / rect.width),
+      y: (e.clientY - rect.top) * (canvas.height / rect.height),
+    };
+  };
+
+  const startDrawing = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    const ctx = canvas.getContext('2d');
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0b2046';
+    const { x, y } = getCanvasCoords(e);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    isDrawingRef.current = true;
+    setHasDrawnSignature(true);
+    setErrorMsg(null);
+  };
+
+  const draw = (e) => {
+    if (!isDrawingRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const { x, y } = getCanvasCoords(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+
+  const stopDrawing = () => {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    const canvas = canvasRef.current;
+    if (canvas && hasDrawnSignature) {
+      setSignaturePreview(canvas.toDataURL('image/png'));
+    }
+  };
+
+  const handleClearCanvas = () => {
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    setHasDrawnSignature(false);
+    if (signatureMode === 'draw') {
+      setSignaturePreview(null);
+    }
+  };
+
+  const handleSwitchSignatureMode = (mode) => {
+    setSignatureMode(mode);
+    setErrorMsg(null);
+    if (mode === 'draw') {
+      setSelectedFile(null);
+      const fileInput = document.getElementById('input-file-settings-signature');
+      if (fileInput) fileInput.value = '';
+      setSignaturePreview(null);
+      setHasDrawnSignature(false);
+    } else {
+      handleClearCanvas();
+    }
+  };
 
   // PIN States
   const [pin, setPin] = useState('');
@@ -246,15 +324,25 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
       return;
     }
 
-    if (!selectedFile && !pin) {
-      setErrorMsg('Silakan pilih file tanda tangan PNG baru atau masukkan PIN baru untuk disimpan.');
+    const hasNewDraw = signatureMode === 'draw' && hasDrawnSignature && canvasRef.current;
+    const hasNewUpload = signatureMode === 'upload' && Boolean(selectedFile);
+
+    if (!hasNewDraw && !hasNewUpload && !pin) {
+      setErrorMsg('Silakan goreskan tanda tangan, pilih file gambar tanda tangan baru, atau masukkan PIN baru untuk disimpan.');
       return;
     }
 
     setIsSubmitting(true);
     try {
       const formData = new FormData();
-      if (selectedFile) {
+      if (hasNewDraw) {
+        const blob = await new Promise((resolve) =>
+          canvasRef.current.toBlob(resolve, 'image/png')
+        );
+        if (blob) {
+          formData.append('signature', blob, 'signature_draw.png');
+        }
+      } else if (hasNewUpload) {
         formData.append('signature', selectedFile);
       }
       if (pin) {
@@ -266,6 +354,7 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
 
       setSelectedFile(null);
       setSignaturePreview(null);
+      handleClearCanvas();
       setPin('');
       setPinConfirm('');
       
@@ -332,7 +421,7 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
   }
 
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-6 pb-16">
+    <div className="w-full max-w-7xl mx-auto space-y-6 pb-16">
       {/* 1. Header Page Title */}
       <div className="border-b border-slate-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
@@ -424,6 +513,43 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
               Setelah tanda tangan tersimpan di akun Anda, sistem akan secara otomatis menempelkan tanda tangan resmi ini ke setiap berkas disposisi yang Anda setujui. Anda hanya perlu mengonfirmasi PIN verifikasi.
             </p>
           </div>
+
+          {/* Kotak Pengujian PIN Cepat */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
+            <div className="flex items-center gap-2">
+              <Key className="w-4 h-4 text-[#f05a22]" />
+              <h4 className="text-xs font-bold text-[#0b2046]">Uji Coba Validasi PIN Cepat</h4>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Ketikkan PIN Anda untuk memverifikasi kesiapan PIN sebelum mengesahkan dokumen:
+            </p>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="password"
+                maxLength={8}
+                value={testPin}
+                onChange={(e) => setTestPin(e.target.value)}
+                placeholder="Masukkan PIN..."
+                className="flex-1 min-w-0 text-xs font-mono font-bold py-2 px-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#f05a22]"
+              />
+              <button
+                type="button"
+                onClick={handleTestPinVerification}
+                className="px-3.5 py-2 text-xs font-bold text-white bg-[#0b2046] hover:bg-[#143061] rounded-xl transition-colors shrink-0 cursor-pointer"
+              >
+                Verifikasi
+              </button>
+            </div>
+
+            {testPinResult && (
+              <div className={`p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                testPinResult.valid ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-800'
+              }`}>
+                <span>{testPinResult.message}</span>
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Kolom Kanan: Pengaturan File Tanda Tangan & PIN (8 Kolom) */}
@@ -433,7 +559,7 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
               <div>
                 <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
                   <PenTool className="w-4 h-4 text-[#f05a22]" />
-                  Kelola Tanda Tangan Resmi (PNG Transparan)
+                  Kelola Tanda Tangan Resmi
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
                   Pratinjau, unggah berkas tanda tangan baru, dan atur PIN pengesahan dokumen
@@ -501,8 +627,8 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
                     </div>
                     <p className="text-[11px] text-slate-500 leading-relaxed">
                       {hasServerSignature
-                        ? 'Tanda tangan di atas akan dibubuhkan otomatis pada lembar Berita Acara Pemusnahan [DSP-02] setiap kali Anda menyetujui berkas menggunakan PIN Anda.'
-                        : 'Saat ini akun Anda belum mengunggah file tanda tangan PNG transparan. Silakan unggah tanda tangan basah hasil scan Anda di bawah ini.'}
+                        ? 'Tanda tangan di atas akan dibubuhkan otomatis pada lembar Berita Acara Pemusnahan setiap kali Anda menyetujui berkas menggunakan PIN Anda.'
+                        : 'Saat ini akun Anda belum mengunggah file tanda tangan. Silakan unggah tanda tangan basah hasil scan Anda di bawah ini.'}
                     </p>
                     {hasServerSignature && (
                       <button
@@ -519,25 +645,92 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
                 </div>
               </div>
 
-              {/* Bagian 2: Unggah Berkas Baru */}
-              <div className="pt-2 border-t border-slate-100">
-                <label className="block text-xs font-bold text-slate-800 mb-2 flex items-center gap-1.5">
-                  <Upload className="w-4 h-4 text-[#f05a22]" />
-                  <span>Unggah File Tanda Tangan Baru (PNG Transparan):</span>
-                </label>
+              {/* Bagian 2: Pilihan Gores Langsung atau Upload Gambar */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <PenTool className="w-4 h-4 text-[#f05a22]" />
+                    <span>Buat / Perbarui Tanda Tangan Digital:</span>
+                  </label>
 
-                <div className="space-y-2">
-                  <input
-                    type="file"
-                    id="input-file-settings-signature"
-                    accept="image/png,image/jpeg"
-                    onChange={handleFileChange}
-                    className="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-[#f05a22] hover:file:bg-orange-100 cursor-pointer border border-slate-300 rounded-xl p-1 bg-white"
-                  />
-                  <p className="text-[11px] text-slate-400">
-                    💡 <strong>Tips:</strong> Disarankan menggunakan file <strong>.PNG transparan</strong> (latar belakang tembus pandang) agar tampilan tanda tangan pada lembar berita acara menyatu sempurna dan profesional.
-                  </p>
+                  {/* Mode Switcher: Gores Langsung vs Upload Gambar */}
+                  <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchSignatureMode('draw')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                        signatureMode === 'draw'
+                          ? 'bg-[#0b2046] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <PenTool className="w-3.5 h-3.5" />
+                      <span>Gores Langsung</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchSignatureMode('upload')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                        signatureMode === 'upload'
+                          ? 'bg-[#0b2046] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Gambar</span>
+                    </button>
+                  </div>
                 </div>
+
+                {signatureMode === 'draw' ? (
+                  <div className="space-y-2">
+                    <div className="relative rounded-xl border-2 border-dashed border-slate-300 bg-white overflow-hidden">
+                      <canvas
+                        ref={canvasRef}
+                        width={600}
+                        height={180}
+                        onPointerDown={startDrawing}
+                        onPointerMove={draw}
+                        onPointerUp={stopDrawing}
+                        onPointerLeave={stopDrawing}
+                        className="w-full h-44 touch-none cursor-crosshair block"
+                      />
+                      {!hasDrawnSignature && (
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-400">
+                          <PenTool className="w-6 h-6 mb-1 opacity-50" />
+                          <span className="text-xs font-medium">Goreskan tanda tangan Anda di sini</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-slate-400">
+                        Goresan akan disimpan otomatis sebagai PNG transparan saat Anda klik <strong>Simpan Tanda Tangan &amp; PIN</strong>.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleClearCanvas}
+                        disabled={!hasDrawnSignature}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Eraser className="w-3.5 h-3.5" />
+                        <span>Bersihkan Kanvas</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <input
+                      type="file"
+                      id="input-file-settings-signature"
+                      accept="image/png,image/jpeg"
+                      onChange={handleFileChange}
+                      className="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-[#f05a22] hover:file:bg-orange-100 cursor-pointer border border-slate-300 rounded-xl p-1 bg-white"
+                    />
+                    <p className="text-[11px] text-slate-400">
+                      <strong>Tips:</strong> Disarankan menggunakan file <strong>.PNG transparan</strong> atau JPG agar tampilan tanda tangan pada lembar dokumen menyatu rapi.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Bagian 3: Pengaturan PIN Keamanan Otorisasi */}
@@ -590,8 +783,13 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
                 <button
                   type="submit"
                   id="btn-save-signature-settings"
-                  disabled={isSubmitting || (!selectedFile && !pin)}
-                  className="px-6 py-2.5 rounded-xl text-white font-bold text-xs bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm transition-all"
+                  disabled={
+                    isSubmitting ||
+                    (!(signatureMode === 'draw' && hasDrawnSignature) &&
+                      !(signatureMode === 'upload' && selectedFile) &&
+                      !pin)
+                  }
+                  className="px-6 py-2.5 rounded-xl text-white font-bold text-xs bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm transition-all cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>
@@ -608,74 +806,41 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
               </div>
             </div>
           </form>
+        </div>
+      </div>
 
-          {/* Kotak Pengujian PIN Cepat (Testing Simulator) */}
-          <section className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Key className="w-4 h-4 text-[#f05a22]" />
-              <h4 className="text-xs font-bold text-slate-800">Uji Coba Validasi PIN Cepat</h4>
+      {/* Bagian Full-Width Khusus Super Admin: Manajemen & Import Master Aset TI */}
+      {isSuperAdmin && (
+        <section className="w-full bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="border-l-4 border-[#0b2046] px-6 py-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
+                  <Database className="w-4 h-4 text-[#f05a22]" />
+                  Manajemen &amp; Import Master Aset TI
+                </h3>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-50 text-[#0b2046] border border-blue-200">
+                  Khusus Super Admin
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Kelola basis data Master Aset TI, unduh template, atau import file CSV / XLSX / JSON.
+              </p>
             </div>
-            <p className="text-[11px] text-slate-500">
-              Ketikkan PIN Anda di sini untuk memverifikasi kesiapan PIN sebelum melakukan otorisasi dokumen riil:
-            </p>
 
-            <div className="flex items-center gap-3">
-              <input
-                type="password"
-                maxLength={8}
-                value={testPin}
-                onChange={(e) => setTestPin(e.target.value)}
-                placeholder="Coba ketik 123456"
-                className="max-w-xs text-xs font-mono font-bold py-2 px-3 rounded-xl border border-slate-300 bg-white"
+            <div className="shrink-0">
+              <MasterImportActions
+                module="assets"
+                label="Master Aset"
+                onImported={(res) => {
+                  setSuccessMsg(res?.message || 'Data Master Aset berhasil diimport ke sistem.');
+                  loadMasterAssets(assetSearch);
+                }}
               />
-              <button
-                type="button"
-                onClick={handleTestPinVerification}
-                className="px-4 py-2 text-xs font-bold text-[#0b2046] bg-white border border-slate-300 hover:bg-slate-100 rounded-xl"
-              >
-                Verifikasi PIN
-              </button>
             </div>
+          </div>
 
-            {testPinResult && (
-              <div className={`p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-                testPinResult.valid ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-              }`}>
-                <span>{testPinResult.message}</span>
-              </div>
-            )}
-          </section>
-
-          {/* Khusus Super Admin: Pengaturan & Import Master Aset TI (SAP) */}
-          {isSuperAdmin && (
-            <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-              <div className="border-l-4 border-[#0b2046] px-6 py-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-[#0b2046] uppercase tracking-wider flex items-center gap-2">
-                      <Database className="w-4 h-4 text-[#f05a22]" />
-                      Manajemen & Import Master Aset TI (SAP)
-                    </h3>
-                    <span className="px-2 py-0.5 rounded text-[9px] font-extrabold uppercase bg-blue-50 text-[#0b2046] border border-blue-200">
-                      Khusus Super Admin
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Unduh template CSV resmi atau unggah file import (CSV / XLSX / JSON) untuk memperbarui basis data Master Aset TI
-                  </p>
-                </div>
-
-                <MasterImportActions
-                  module="assets"
-                  label="Master Aset"
-                  onImported={(res) => {
-                    setSuccessMsg(res?.message || 'Data Master Aset berhasil diimport ke sistem.');
-                    loadMasterAssets(assetSearch);
-                  }}
-                />
-              </div>
-
-              <div className="p-6 space-y-4">
+          <div className="p-6 space-y-4">
                 {/* 1. Pill Filter Status CI */}
                 <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100/80 rounded-2xl border border-slate-200/80">
                   <span className="text-[11px] font-bold text-slate-500 px-2 py-1 flex items-center gap-1">
@@ -870,21 +1035,21 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
                 </div>
 
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <div className="max-h-96 overflow-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 text-[10px] uppercase tracking-wider sticky top-0 z-10">
+                  <div className="max-h-[460px] overflow-auto">
+                    <table className="w-full text-left text-xs border-collapse whitespace-nowrap">
+                      <thead className="bg-[#eef2f7] text-slate-600 font-bold border-b border-slate-200 text-[11px] uppercase tracking-wide sticky top-0 z-10">
                         <tr>
-                          <th className="py-2.5 px-3 w-10 text-center">No</th>
-                          <th className="py-2.5 px-3">CI ID+ (kode_aset)</th>
-                          <th className="py-2.5 px-3">Product Name+ (nama)</th>
-                          <th className="py-2.5 px-3">Manufacturer (merk_tipe)</th>
-                          <th className="py-2.5 px-3">Serial Number (nomor_seri)</th>
-                          <th className="py-2.5 px-3">Status CI</th>
-                          <th className="py-2.5 px-3">Tier 1 (tipe / jenis_aset)</th>
-                          <th className="py-2.5 px-3">Tier 2</th>
-                          <th className="py-2.5 px-3">Tier 3</th>
-                          <th className="py-2.5 px-3">Company+</th>
-                          <th className="py-2.5 px-3">Site+ (lokasi)</th>
+                          <th className="py-3 px-3.5 w-12 text-center">No</th>
+                          <th className="py-3 px-3.5">CI ID</th>
+                          <th className="py-3 px-3.5">Nama Aset</th>
+                          <th className="py-3 px-3.5">Manufacturer</th>
+                          <th className="py-3 px-3.5">Serial Number</th>
+                          <th className="py-3 px-3.5">Status CI</th>
+                          <th className="py-3 px-3.5">Kategori</th>
+                          <th className="py-3 px-3.5">Tier 2</th>
+                          <th className="py-3 px-3.5">Tier 3</th>
+                          <th className="py-3 px-3.5">Perusahaan</th>
+                          <th className="py-3 px-3.5">Site / Lokasi</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -971,8 +1136,6 @@ export default function PengaturanPage({ user, onProfileUpdated }) {
               </div>
             </section>
           )}
-        </div>
-      </div>
     </div>
   );
 }

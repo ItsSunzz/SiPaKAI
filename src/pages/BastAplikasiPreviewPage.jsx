@@ -988,7 +988,7 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
           {/* Informasi Umum Dokumen */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-              Informasi Serah Terima User Aplikasi (HO-02)
+              Informasi Serah Terima User Aplikasi
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
               <div>

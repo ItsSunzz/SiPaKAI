@@ -69,7 +69,7 @@ function formatAction(log) {
       icon: Send,
       badgeCls: 'bg-[#0b2046] text-white',
       title: 'Permohonan Pemusnahan TI',
-      module: 'Modul DSP-01',
+      module: 'Permohonan Pemusnahan',
       extra: '(Kondisi Rusak Berat)',
     }
   }
@@ -80,7 +80,7 @@ function formatAction(log) {
       badge: 'PENOLAKAN (REJECT)',
       icon: XCircle,
       badgeCls: 'bg-[#b91c1c] text-white',
-      title: 'Verifikasi Berkas DSP-01',
+      title: 'Verifikasi Berkas Permohonan Pemusnahan',
       module: 'Modul Pemusnahan Aset TI',
       extra: '',
     }
@@ -348,7 +348,7 @@ export default function LogAktivitasPage({ user }) {
     <div>
       <h1 className="text-3xl font-extrabold text-[#0b2046] tracking-tight">Log Aktivitas</h1>
       <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed max-w-2xl">
-        Pencatatan kronologis seluruh interaksi, pengajuan formulir, otorisasi berjenjang (DSP-01/02/03, BAST), verifikasi TTE BSrE, hingga mutasi aset TI oleh pengguna di lingkungan PT Kereta Api Indonesia (Persero).
+        Pencatatan kronologis seluruh interaksi, pengajuan formulir, otorisasi berjenjang (Pemusnahan, Penghapusan, BAST), verifikasi TTE BSrE, hingga mutasi aset TI oleh pengguna di lingkungan PT Kereta Api Indonesia (Persero).
       </p>
 
       {/* Filter Bar */}

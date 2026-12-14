@@ -25,8 +25,8 @@ const PEMUSNAHAN_ITEMS = [
 ]
 
 const BAST_ITEMS = [
-  { id: 'ho01', label: 'BAST Barang (HO-01)', icon: Package },
-  { id: 'ho02', label: 'BAST User Aplikasi (HO-02)', icon: UserRound },
+  { id: 'ho01', label: 'BAST Barang', icon: Package },
+  { id: 'ho02', label: 'BAST User Aplikasi', icon: UserRound },
 ]
 
 export default function Sidebar({
@@ -48,21 +48,21 @@ export default function Sidebar({
   const navBtn = (active) =>
     [
       'w-full flex items-center gap-3 py-2.5 pr-3 rounded-lg',
-      'text-sm font-medium text-left transition-all duration-150 group',
-      'border-l-[3px] pl-[9px]',
+      'text-[13.5px] leading-snug text-left transition-all duration-150 group cursor-pointer',
+      'border-l-[3px] pl-[10px]',
       active
-        ? 'border-[#f05a22] bg-white/[0.08] text-white'
-        : 'border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white',
+        ? 'border-[#ff6b35] bg-gradient-to-r from-[#f05a22]/25 via-[#f05a22]/12 to-transparent text-white font-semibold shadow-2xs ring-1 ring-[#f05a22]/30'
+        : 'border-transparent text-slate-200 font-medium hover:bg-white/10 hover:text-white',
     ].join(' ')
 
   const navIcon = (active) =>
-    `w-4 h-4 shrink-0 transition-colors ${active
-      ? 'text-[#f05a22]'
-      : 'text-slate-400 group-hover:text-slate-200'
+    `w-[17px] h-[17px] shrink-0 transition-colors ${active
+      ? 'text-[#ff7a45]'
+      : 'text-sky-200/75 group-hover:text-white'
     }`
 
   const sectionTitle =
-    'text-[10px] uppercase font-bold text-slate-500 tracking-widest px-3 mb-2'
+    'text-[10.5px] uppercase font-bold text-sky-300/80 tracking-[0.12em] px-3 mb-2'
 
   const Leaf = ({ id, label, icon: Icon }) => {
     const active = isActive(id)
@@ -113,8 +113,8 @@ export default function Sidebar({
           'fixed inset-y-0 left-0 z-50',
           'md:sticky md:top-0 md:z-auto md:h-screen',
           'w-64 shrink-0 flex flex-col',
-          'bg-[#0f2744] text-slate-300',
-          'border-r border-white/[0.06]',
+          'bg-gradient-to-b from-[#0b1f3a] via-[#0f2744] to-[#09192f] text-slate-100',
+          'border-r border-white/10 shadow-xl',
           'select-none print:hidden',
           'transition-transform duration-300 ease-in-out',
           isMobileOpen
@@ -125,32 +125,30 @@ export default function Sidebar({
         <div className="flex flex-col h-full overflow-y-auto">
 
           {/* Brand Header */}
-          <div className="relative px-5 py-4 flex items-center gap-3.5 border-b border-white/[0.06] shrink-0">
+          <div className="relative px-4 py-4 flex items-center gap-3 border-b border-white/10 bg-[#09192f]/60 shrink-0">
 
             <button
               type="button"
               aria-label="Tutup navigasi"
               onClick={() => setIsMobileOpen(false)}
-              className="absolute top-3 right-3 md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="absolute top-3 right-3 md:hidden p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            
-<div className="w-20 h-20 rounded-lg flex items-center justify-center p-1 shadow-sm shrink-0 overflow-hidden">
-  <img
-    src="/images/kai_logo.png"
-    alt="Logo KAI"
-    className="w-full h-full object-contain"
-  />
-</div>
+            <div className="h-11 w-16 rounded-xl bg-white flex items-center justify-center px-2 py-1.5 shadow-md ring-1 ring-white/30 shrink-0 overflow-hidden">
+              <img
+                src="/images/kai_logo.png"
+                alt="Logo KAI"
+                className="w-full h-full object-contain"
+              />
+            </div>
 
-
-            <div className="min-w-0">
-              <h1 className="text-white text-lg font-bold tracking-tight leading-none">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-white text-[17px] font-extrabold tracking-wide leading-tight">
                 SIPAKAI
               </h1>
-              <p className="text-[11px] text-slate-400 font-medium mt-1 truncate">
+              <p className="text-[11px] text-sky-200/85 font-medium mt-0.5 truncate">
                 Manajemen Aset TI
               </p>
             </div>
@@ -200,7 +198,7 @@ export default function Sidebar({
             {/* Menu BAST */}
             {currentRole !== 'satpam' && (
               <section>
-                <p className={sectionTitle}>Serah Terima (BAST)</p>
+                <p className={sectionTitle}>Serah Terima</p>
 
                 <ul className="space-y-0.5">
                   {BAST_ITEMS.map((item) => (
@@ -242,20 +240,20 @@ export default function Sidebar({
           </nav>
 
           {/* Footer */}
-          <div className="px-4 py-3 border-t border-white/[0.06] shrink-0">
+          <div className="px-4 py-3.5 border-t border-white/10 bg-[#09192f]/50 shrink-0">
 
             <button
               type="button"
               onClick={onLogout}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-400 hover:text-rose-400 hover:bg-rose-500/[0.08] transition-all duration-150"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium text-slate-200 hover:text-rose-300 hover:bg-rose-500/15 transition-all duration-150 cursor-pointer"
             >
-              <LogOut className="w-4 h-4 shrink-0" />
+              <LogOut className="w-4 h-4 shrink-0 text-rose-400/90" />
               <span>Keluar Sistem</span>
             </button>
 
-            <div className="mt-2.5 pt-2.5 flex items-center justify-between text-[10px] text-slate-600 border-t border-white/[0.04]">
+            <div className="mt-2.5 pt-2.5 flex items-center justify-between text-[10.5px] text-slate-400 font-medium border-t border-white/10">
               <span>v2.4.0-daop</span>
-              <span>KAI TI © 2024</span>
+              <span>KAI TI © 2026</span>
             </div>
 
           </div>

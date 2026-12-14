@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import ModuleTabHeader from '../components/ModuleTabHeader';
+import { ModuleStatusNotices } from '../components/ModuleListHeader';
 
 // Foto lokomotif untuk banner header (letakkan file di folder public/images/)
 // Jika file belum ada, banner otomatis memakai ilustrasi cadangan.
@@ -63,21 +64,16 @@ function TrainBanner() {
   );
 }
 
-// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+// Cek apakah dokumen sudah selesai disetujui oleh backend
 const isFullyApprovedDoc = (doc) => {
   const st = String(doc?.status || '').toLowerCase();
-  const statusApproved =
+  return (
     st === 'approved' ||
     st === 'signed' ||
     st === 'selesai' ||
-    Boolean(doc?.second_party_signed);
-  if (!statusApproved) return false;
-  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
-    return doc.verification_steps.every(
-      (step) => String(step.status || '').toLowerCase() === 'approved'
-    );
-  }
-  return true;
+    st === 'disetujui' ||
+    Boolean(doc?.second_party_signed)
+  );
 };
 
 export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) {
@@ -102,7 +98,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [unitFilter, setUnitFilter] = useState('all');
+  const [unitFilter, setUnitFilter] = useState('');
   const [actionNotice, setActionNotice] = useState(null);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
@@ -156,7 +152,7 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
 
           let statusText = 'Menunggu Persetujuan / TTD';
           if (fullyApproved) {
-            statusText = 'Disetujui Semua Verifikator (Diarsipkan)';
+            statusText = 'Disetujui / Selesai';
           } else if (normalizedStatus === 'rejected') {
             statusText = 'Ditolak / Revisi';
           } else if (normalizedStatus === 'draft') {
@@ -274,9 +270,9 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
           (statusFilter === 'in_review' &&
             (doc.status === 'in_review' || doc.status === 'pending'));
     const matchUnit =
-      unitFilter === 'all' ||
-      doc.penyerah_unit?.toLowerCase().includes(unitFilter.toLowerCase()) ||
-      doc.penerima_unit?.toLowerCase().includes(unitFilter.toLowerCase());
+      !unitFilter.trim() ||
+      doc.penyerah_unit?.toLowerCase().includes(unitFilter.trim().toLowerCase()) ||
+      doc.penerima_unit?.toLowerCase().includes(unitFilter.trim().toLowerCase());
 
     return matchQuery && matchStatus && matchUnit;
   });
@@ -460,36 +456,15 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
         })}
       </div>
 
-      {/* Notice for Drafts */}
-      {draftCount > 0 && (
-        <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-3.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center shrink-0">
-              <FileEdit className="w-5 h-5 text-blue-600" />
-            </div>
-            <div className="min-w-0">
-              <h4 className="text-[13px] font-bold text-[#0b2046]">
-                Tersimpan {draftCount} Dokumen Draf BAST
-              </h4>
-              <p className="text-[11.5px] text-slate-500 mt-0.5">
-                Draf belum ditandatangani. Pihak penyerah dapat mengedit atau melanjutkan pengesahan kapan saja.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'draft' ? 'all' : 'draft')}
-            className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer shrink-0 ${
-              statusFilter === 'draft'
-                ? 'bg-[#0b2046] text-white border-[#0b2046]'
-                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-            }`}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            {statusFilter === 'draft' ? 'Tampilkan Semua' : 'Filter Draf'}
-          </button>
-        </div>
-      )}
+      {/* Notice for Rejected & Draft Documents (Tab 1) */}
+      <ModuleStatusNotices
+        activeTab={activeTab}
+        rejectedCount={rejectedCount}
+        draftCount={draftCount}
+        statusFilter={statusFilter}
+        onToggleFilter={setStatusFilter}
+        moduleLabel="BAST Barang"
+      />
       {/* Filters Bar */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[260px]">
@@ -518,34 +493,29 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                 Draf Pengajuan {draftCount > 0 ? `(${draftCount})` : ''}
               </option>
               <option value="in_review">Menunggu Persetujuan</option>
-              <option value="rejected">Ditolak / Revisi</option>
+              <option value="rejected">
+                Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
+              </option>
             </select>
             <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         )}
         <div className="relative">
-          <select
+          <input
+            type="text"
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
-            className={`${selectBase} min-w-[190px]`}
-          >
-            <option value="all">Semua Wilayah / Unit</option>
-            <option value="Unit Teknologi Informasi">
-              Unit Teknologi Informasi
-            </option>
-            <option value="Daop 6">Daop 6 Yogyakarta</option>
-            <option value="Daop 1">DAOP 1 Jakarta</option>
-            <option value="Senen">Unit TI Senen &amp; Gambir</option>
-          </select>
-          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            placeholder="Filter Wilayah / Unit..."
+            className="h-11 px-4 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 min-w-[190px]"
+          />
         </div>
-        {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
+        {(searchQuery || statusFilter !== 'all' || unitFilter.trim()) && (
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               setStatusFilter('all');
-              setUnitFilter('all');
+              setUnitFilter('');
             }}
             className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
@@ -645,8 +615,8 @@ export default function BastBarangListPage({ user, defaultTab = 'permohonan' }) 
                         }`}
                       >
                         {activeTab === 'permohonan'
-                          ? 'HO-01: Permohonan'
-                          : 'HO-01: Arsip Berita Acara'}
+                          ? 'Permohonan'
+                          : 'Arsip Berita Acara'}
                       </span>
                     </td>
 

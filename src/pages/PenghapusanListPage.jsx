@@ -28,19 +28,14 @@ import {
   ModuleListBanner,
   ModuleActionBar,
   ModuleStatCards,
+  ModuleStatusNotices,
   downloadBackendPdfTemplate,
 } from '../components/ModuleListHeader';
 
-// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+// Cek apakah dokumen sudah selesai disetujui oleh backend
 const isFullyApprovedDoc = (doc) => {
   const st = String(doc?.status || '').toLowerCase();
-  if (st !== 'approved' && st !== 'signed' && st !== 'selesai') return false;
-  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
-    return doc.verification_steps.every(
-      (step) => String(step.status || '').toLowerCase() === 'approved'
-    );
-  }
-  return true;
+  return st === 'approved' || st === 'signed' || st === 'selesai' || st === 'disetujui';
 };
 
 export default function PenghapusanListPage({ user, defaultTab = 'permohonan' }) {
@@ -69,7 +64,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [unitFilter, setUnitFilter] = useState('all');
+  const [unitFilter, setUnitFilter] = useState('');
   const [actionNotice, setActionNotice] = useState(null);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
@@ -80,9 +75,9 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         'dsp03',
         'Template-DSP03-Penghapusan-Aset-TI.docx'
       );
-      showToast('Template Penghapusan Aset TI (DSP-03) (.docx) berhasil diunduh.');
+      showToast('Template Penghapusan Aset TI(.docx) berhasil diunduh.');
     } catch (err) {
-      alert(err?.message || 'Gagal mengunduh template DSP-03 dari backend.');
+      alert(err?.message || 'Gagal mengunduh template dari backend.');
     } finally {
       setIsDownloadingTemplate(false);
     }
@@ -279,16 +274,16 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
             year: 'numeric',
           }),
           raw_date: doc.data?.tanggal || doc.submitted_at || doc.created_at,
-          status: doc.status || 'in_review',
+          status: String(doc.status || 'in_review').toLowerCase(),
           is_fully_approved: fullyApproved,
           penyetuju_id: doc.penyetuju_id,
           current_step: currentStepNumber,
           current_approver_name: approverName,
           status_label: fullyApproved
-            ? 'Disetujui Semua Verifikator (Diarsipkan)'
-            : doc.status === 'rejected'
+            ? 'Disetujui / Selesai'
+            : ['rejected', 'ditolak'].includes(String(doc.status || '').toLowerCase())
             ? 'Ditolak / Revisi'
-            : doc.status === 'draft'
+            : ['draft', 'draf'].includes(String(doc.status || '').toLowerCase())
             ? 'Draf Penghapusan'
             : stepLabel,
         };
@@ -353,8 +348,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           doc.status === statusFilter;
 
     const matchUnit =
-      unitFilter === 'all' ||
-      doc.lokasi?.toLowerCase().includes(unitFilter.toLowerCase());
+      !unitFilter.trim() ||
+      doc.lokasi?.toLowerCase().includes(unitFilter.trim().toLowerCase());
 
     return matchQuery && matchStatus && matchUnit;
   });
@@ -371,8 +366,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
       doc.category_label?.toLowerCase().includes(q) ||
       doc.lokasi?.toLowerCase().includes(q);
     const matchUnit =
-      unitFilter === 'all' ||
-      doc.lokasi?.toLowerCase().includes(unitFilter.toLowerCase());
+      !unitFilter.trim() ||
+      doc.lokasi?.toLowerCase().includes(unitFilter.trim().toLowerCase());
     return matchQuery && matchUnit;
   });
 
@@ -523,8 +518,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         title="Penghapusan Aset Teknologi Informasi"
         description={
           activeTab === 'permohonan'
-            ? 'Daftar Penghapusan Aset TI (DSP-03) yang belum selesai disetujui semua verifikator serta daftar Berita Acara Pemusnahan (DSP-02 Approved) siap ditarik.'
-            : 'Daftar Arsip Penghapusan Aset TI (DSP-03) yang telah disetujui penuh oleh semua verifikator.'
+            ? 'Daftar Penghapusan Aset TI yang belum selesai disetujui semua verifikator serta daftar Berita Acara Pemusnahan yang telah disetujui siap ditarik.'
+            : 'Daftar Arsip Penghapusan Aset TI yang telah disetujui penuh oleh semua verifikator.'
         }
       />
 
@@ -532,7 +527,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
       <ModuleActionBar
         onDownloadTemplate={handleDownloadTemplate}
         isDownloadingTemplate={isDownloadingTemplate}
-        downloadTitle="Unduh Template Resmi Word (.docx) Penghapusan Aset TI (DSP-03)"
+        downloadTitle="Unduh Template Resmi Word (.docx) Penghapusan Aset TI"
         onRefresh={fetchAllData}
         isLoading={isLoading}
         onCreate={() => navigate('/penghapusan/create')}
@@ -552,10 +547,10 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         selectedApprovedCount={selectedPermohonanIds.length}
         onCreateMergedBa={handleCreateMergedPenghapusan}
         onClearSelection={() => setSelectedPermohonanIds([])}
-        moduleName="Berita Acara Pemusnahan (DSP-02)"
+        moduleName="Berita Acara Pemusnahan"
         permohonanLabel="Daftar Penghapusan Aset TI"
         arsipLabel="Daftar Arsip Penghapusan Aset TI"
-        mergeActionLabel="Gabung BA DSP-02 ke Penghapusan"
+        mergeActionLabel="Gabung Berita Acara ke Penghapusan"
         mergeSubmitLabel="Buat 1 Penghapusan Aset Gabungan"
       />
 
@@ -580,6 +575,16 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         }}
       />
 
+      {/* Notice for Rejected & Draft Documents (Tab 1) */}
+      <ModuleStatusNotices
+        activeTab={activeTab}
+        rejectedCount={rejectedCount}
+        draftCount={draftCount}
+        statusFilter={statusFilter}
+        onToggleFilter={setStatusFilter}
+        moduleLabel="Penghapusan Aset TI"
+      />
+
       {/* Filters Bar */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[260px]">
@@ -590,8 +595,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               activeTab === 'permohonan'
-                ? 'Cari No. Penghapusan DSP-03, Berita Acara DSP-02 Approved, atau Aset...'
-                : 'Cari Arsip Penghapusan Aset (DSP-03) yang telah disetujui...'
+                ? 'Cari No. Penghapusan Aset, Berita Acara Pemusnahan, atau Aset...'
+                : 'Cari Arsip Penghapusan Aset yang telah disetujui...'
             }
             className="w-full h-11 pl-11 pr-4 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15"
           />
@@ -616,27 +621,21 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           </div>
         )}
         <div className="relative">
-          <select
+          <input
+            type="text"
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
-            className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[190px]"
-          >
-            <option value="all">Semua Wilayah / Lokasi</option>
-            <option value="Bandung">Kantor Pusat Bandung</option>
-            <option value="DAOP 1">DAOP 1 Jakarta</option>
-            <option value="DAOP 2">DAOP 2 Bandung</option>
-            <option value="DAOP 6">DAOP 6 Yogyakarta</option>
-            <option value="DAOP 8">DAOP 8 Surabaya</option>
-          </select>
-          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            placeholder="Filter Wilayah / Unit..."
+            className="h-11 px-4 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 min-w-[190px]"
+          />
         </div>
-        {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
+        {(searchQuery || statusFilter !== 'all' || unitFilter.trim()) && (
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               setStatusFilter('all');
-              setUnitFilter('all');
+              setUnitFilter('');
             }}
             className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
@@ -653,10 +652,10 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <div>
                 <h2 className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
-                  Berita Acara Pemusnahan (DSP-02) Berstatus Approved — Siap Dibuat / Digabung ke Penghapusan Aset ({filteredApprovedDsp02.length})
+                  Berita Acara Pemusnahan Disetujui — Siap Dibuat / Digabung ke Penghapusan Aset ({filteredApprovedDsp02.length})
                 </h2>
                 <p className="text-[11px] text-emerald-800/80">
-                  Sesuai urutan tahapan proses, Penghapusan Aset (DSP-03) hanya menarik data dari Berita Acara Pemusnahan (DSP-02) yang sudah disetujui semua verifikator (tidak melompati proses dari DSP-01).
+                  Sesuai urutan tahapan proses, Penghapusan Aset hanya menarik data dari Berita Acara Pemusnahan yang sudah disetujui semua verifikator.
                 </p>
               </div>
             </div>
@@ -667,7 +666,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
               <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-600 font-bold tracking-wider">
                 <tr>
                   <th className="px-4 py-3 w-12 text-center">GABUNG</th>
-                  <th className="px-4 py-3">NOMOR BA PEMUSNAHAN (DSP-02)</th>
+                  <th className="px-4 py-3">NOMOR BA PEMUSNAHAN</th>
                   <th className="px-4 py-3">RINCIAN ASET TI</th>
                   <th className="px-4 py-3">TANGGAL</th>
                   <th className="px-4 py-3">PELAKSANA &amp; LOKASI</th>
@@ -679,13 +678,13 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                 {isLoading ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
-                      Memuat daftar Berita Acara Pemusnahan (DSP-02 Approved)...
+                      Memuat daftar Berita Acara Pemusnahan yang disetujui...
                     </td>
                   </tr>
                 ) : filteredApprovedDsp02.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
-                      Belum ada Berita Acara Pemusnahan (DSP-02) yang berstatus Approved.
+                      Belum ada Berita Acara Pemusnahan yang berstatus disetujui.
                     </td>
                   </tr>
                 ) : (
@@ -705,7 +704,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                             type="button"
                             onClick={() => toggleSelectPermohonan(doc.id)}
                             className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
-                            title="Centang untuk menggabungkan ke 1 Formulir Penghapusan DSP-03"
+                            title="Centang untuk menggabungkan ke 1 Formulir Penghapusan Aset"
                           >
                             {isSelectedForBa ? (
                               <CheckSquare className="w-4 h-4 text-[#f05a22]" />
@@ -719,7 +718,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                             {doc.number}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            Ref DSP-01: {doc.ref_number || '-'}
+                            Ref Permohonan: {doc.ref_number || '-'}
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -761,7 +760,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                               type="button"
                               onClick={() => handleOpenReview(doc)}
                               className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
-                              title="Lihat Berita Acara Pemusnahan (DSP-02)"
+                              title="Lihat Berita Acara Pemusnahan"
                               aria-label="Lihat Berita Acara Pemusnahan"
                             >
                               <Eye className="w-4 h-4 text-slate-600" />
@@ -783,8 +782,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
         <div className="px-5 py-3.5 bg-[#eef2f7]/60 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-xs font-extrabold text-[#0b2046] uppercase tracking-wider">
             {activeTab === 'permohonan'
-              ? `Pengajuan Penghapusan Aset (DSP-03) Dalam Proses Verifikasi (${filteredDocuments.length})`
-              : `Daftar Arsip Berita Acara Penghapusan Aset (DSP-03) — Disetujui Semua Verifikator (${filteredDocuments.length})`}
+              ? `Pengajuan Penghapusan Aset Dalam Proses Verifikasi (${filteredDocuments.length})`
+              : `Daftar Arsip Berita Acara Penghapusan Aset — Disetujui Semua Verifikator (${filteredDocuments.length})`}
           </h2>
         </div>
 
@@ -792,7 +791,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
           <thead className="bg-[#eef2f7] border-b border-slate-200 text-[11px] uppercase text-slate-600 font-bold tracking-wide">
             <tr>
               <th className="px-4 py-3.5 w-12 text-center">NO</th>
-              <th className="px-5 py-3.5">NOMOR PENGHAPUSAN ASET (DSP-03)</th>
+              <th className="px-5 py-3.5">NOMOR PENGHAPUSAN ASET</th>
               <th className="px-5 py-3.5">TIPE DOKUMEN</th>
               <th className="px-5 py-3.5">RINCIAN ASET &amp; KONDISI</th>
               <th className="px-5 py-3.5">TANGGAL</th>
@@ -817,8 +816,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                   <AlertCircle className="w-6 h-6 mx-auto mb-1 text-slate-300" />
                   <span>
                     {activeTab === 'permohonan'
-                      ? 'Tidak ada pengajuan Penghapusan Aset (DSP-03) yang sedang dalam proses persetujuan.'
-                      : 'Belum ada arsip Penghapusan Aset (DSP-03) yang selesai disetujui semua verifikator.'}
+                      ? 'Tidak ada pengajuan Penghapusan Aset yang sedang dalam proses persetujuan.'
+                      : 'Belum ada arsip Penghapusan Aset yang selesai disetujui semua verifikator.'}
                   </span>
                 </td>
               </tr>
@@ -852,7 +851,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                         )}
                       </div>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        Ref DSP-02: {doc.ref_number || '-'}
+                        Ref Berita Acara: {doc.ref_number || '-'}
                       </div>
                     </td>
 
@@ -865,8 +864,8 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
                         }`}
                       >
                         {activeTab === 'arsip'
-                          ? 'DSP-03: Arsip Penghapusan'
-                          : 'DSP-03: Pengajuan Penghapusan'}
+                          ? 'Arsip Penghapusan'
+                          : 'Pengajuan Penghapusan'}
                       </span>
                     </td>
 
@@ -1047,7 +1046,7 @@ export default function PenghapusanListPage({ user, defaultTab = 'permohonan' })
               <div>
                 <h3 className="font-bold text-sm flex items-center gap-2">
                   <FileText className="w-4 h-4 text-emerald-400" />
-                  <span>Pratinjau Dokumen Resmi PDF (DSP-03)</span>
+                  <span>Pratinjau Dokumen Resmi PDF — Penghapusan Aset TI</span>
                 </h3>
                 <p className="text-xs text-slate-300 font-mono mt-0.5">
                   {previewDocTitle}

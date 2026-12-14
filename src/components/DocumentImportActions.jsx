@@ -3,11 +3,11 @@ import { Download, Upload, FileSpreadsheet, CheckCircle2, AlertCircle, X, FileUp
 import { api } from '../services/api';
 
 const MODULE_LABELS = {
-  dsp01: 'DSP-01 (Permohonan Pemusnahan)',
-  dsp02: 'DSP-02 (Berita Acara Pemusnahan)',
-  dsp03: 'DSP-03 (Penghapusan Aset TI)',
-  ho01: 'HO-01 (BAST Barang TI)',
-  ho02: 'HO-02 (BAST User Aplikasi)',
+  dsp01: 'Permohonan Pemusnahan',
+  dsp02: 'Berita Acara Pemusnahan',
+  dsp03: 'Penghapusan Aset TI',
+  ho01: 'BAST Barang TI',
+  ho02: 'BAST User Aplikasi',
 };
 
 export default function DocumentImportActions({

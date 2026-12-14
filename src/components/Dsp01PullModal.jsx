@@ -108,7 +108,7 @@ export function mapPulledItemToBaItem(it, idx = 0) {
       it.alasan ||
       (it.source_doc_number
         ? `Dimusnahkan sesuai Permohonan ${it.source_doc_number}`
-        : 'Dimusnahkan sesuai persetujuan DSP-01'),
+        : 'Dimusnahkan sesuai persetujuan permohonan'),
   };
 }
 
@@ -125,18 +125,18 @@ const STRICT_SOURCE_MAP = {
 };
 
 const SOURCE_MODULE_LABELS = {
-  dsp01: 'Permohonan Pemusnahan Aset (DSP-01) [Approved]',
-  dsp02: 'Berita Acara Pemusnahan Aset (DSP-02) [Approved]',
-  dsp03: 'Formulir Penghapusan Aset (DSP-03) [Approved]',
-  ho01: 'Permohonan Serah Terima Barang (HO-01) [Approved]',
-  ho02: 'Permohonan Serah Terima User Aplikasi (HO-02) [Approved]',
+  dsp01: 'Permohonan Pemusnahan Aset (Disetujui)',
+  dsp02: 'Berita Acara Pemusnahan Aset (Disetujui)',
+  dsp03: 'Formulir Penghapusan Aset (Disetujui)',
+  ho01: 'Permohonan Serah Terima Barang (Disetujui)',
+  ho02: 'Permohonan Serah Terima User Aplikasi (Disetujui)',
 };
 
 const TARGET_MODULE_LABELS = {
-  dsp02: 'Berita Acara Pemusnahan (DSP-02)',
-  dsp03: 'Penghapusan Aset TI (DSP-03)',
-  ho01: 'Berita Acara Serah Terima Barang (HO-01)',
-  ho02: 'Berita Acara Serah Terima User Aplikasi (HO-02)',
+  dsp02: 'Berita Acara Pemusnahan',
+  dsp03: 'Penghapusan Aset TI',
+  ho01: 'Berita Acara Serah Terima Barang',
+  ho02: 'Berita Acara Serah Terima User Aplikasi',
 };
 
 export default function Dsp01PullModal({
@@ -490,27 +490,27 @@ export default function Dsp01PullModal({
             </span>
             {targetType === 'dsp02' && (
               <span className="flex items-center gap-1.5 text-slate-700">
-                <strong className="text-emerald-700">1. Permohonan Pemusnahan (DSP-01 Approved)</strong>
+                <strong className="text-emerald-700">1. Permohonan Pemusnahan (Disetujui)</strong>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <strong className="text-[#f05a22]">2. Berita Acara Pemusnahan (DSP-02)</strong>
+                <strong className="text-[#f05a22]">2. Berita Acara Pemusnahan</strong>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <span className="text-slate-400">3. Penghapusan Aset (DSP-03)</span>
+                <span className="text-slate-400">3. Penghapusan Aset</span>
               </span>
             )}
             {targetType === 'dsp03' && (
               <span className="flex items-center gap-1.5 text-slate-700">
-                <span className="text-slate-400">1. Permohonan Pemusnahan (DSP-01)</span>
+                <span className="text-slate-400">1. Permohonan Pemusnahan</span>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <strong className="text-emerald-700">2. Berita Acara Pemusnahan (DSP-02 Approved)</strong>
+                <strong className="text-emerald-700">2. Berita Acara Pemusnahan (Disetujui)</strong>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <strong className="text-[#f05a22]">3. Penghapusan Aset (DSP-03)</strong>
+                <strong className="text-[#f05a22]">3. Penghapusan Aset</strong>
               </span>
             )}
             {(targetType === 'ho01' || targetType === 'ho02') && (
               <span className="flex items-center gap-1.5 text-slate-700">
-                <strong className="text-emerald-700">1. Permohonan Disetujui ({enforcedSourceType.toUpperCase()})</strong>
+                <strong className="text-emerald-700">1. Permohonan Disetujui</strong>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <strong className="text-[#f05a22]">2. Berita Acara ({targetType.toUpperCase()})</strong>
+                <strong className="text-[#f05a22]">2. Berita Acara Serah Terima</strong>
               </span>
             )}
           </div>

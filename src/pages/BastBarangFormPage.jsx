@@ -20,8 +20,10 @@ import {
   Upload,
   X,
   Layers,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { syncIsoDateWithRef } from '../utils/referenceDate';
 import DocumentImportActions from '../components/DocumentImportActions';
 import MasterImportActions from '../components/MasterImportActions';
 import { normalizeMasterAsset, getStatusCiBadge } from '../components/MasterAssetPickerModal';
@@ -79,12 +81,40 @@ export default function BastBarangFormPage({ user }) {
   const [mergedParentDocs, setMergedParentDocs] = useState([]);
 
   const [generalData, setGeneralData] = useState({
+    nomor_referensi: '',
     business_area: 'B060',
     tanggal_serah_terima: todayIso(),
     tempat_serah_terima: '',
     nama_unit: '',
     wilayah: '',
   });
+  const [isFetchingNumber, setIsFetchingNumber] = useState(false);
+
+  const fetchAutoDocumentNumber = async (targetDate = generalData.tanggal_serah_terima) => {
+    try {
+      setIsFetchingNumber(true);
+      const res = await api.getReferenceNumber('ho01', targetDate);
+      const generated = res?.nomor_referensi || res?.reference_number || res?.number;
+      if (generated) {
+        setGeneralData((prev) => ({
+          ...prev,
+          nomor_referensi: generated,
+          tanggal_serah_terima: syncIsoDateWithRef(prev.tanggal_serah_terima, generated),
+        }));
+      }
+    } catch (err) {
+      console.warn('Gagal mengambil nomor referensi HO-01 otomatis dari backend:', err);
+    } finally {
+      setIsFetchingNumber(false);
+    }
+  };
+
+  const ho01YearMonth = (generalData.tanggal_serah_terima || '').slice(0, 7);
+  useEffect(() => {
+    if (!isEditMode && generalData.tanggal_serah_terima) {
+      fetchAutoDocumentNumber(generalData.tanggal_serah_terima);
+    }
+  }, [isEditMode, ho01YearMonth]);
 
   const [penyerah, setPenyerah] = useState({
     nama: user?.name || user?.nama || '',
@@ -197,8 +227,9 @@ export default function BastBarangFormPage({ user }) {
           setIsLockedNonDraft(true);
         }
 
-        if (data.business_area || data.tanggal_serah_terima || data.tempat_serah_terima || data.nama_unit || data.wilayah) {
+        if (doc?.number || data.nomor_referensi || data.business_area || data.tanggal_serah_terima || data.tempat_serah_terima || data.nama_unit || data.wilayah) {
           setGeneralData({
+            nomor_referensi: doc?.number || data.nomor_referensi || '',
             business_area: data.business_area || 'B060',
             tanggal_serah_terima: data.tanggal_serah_terima || '',
             tempat_serah_terima: data.tempat_serah_terima || '',
@@ -574,6 +605,7 @@ export default function BastBarangFormPage({ user }) {
 
   // ---------- PAYLOAD & VALIDASI ----------
   const buildData = () => ({
+    nomor_referensi: generalData.nomor_referensi || existingDoc?.number || '',
     business_area: generalData.business_area || 'B060',
     tanggal_serah_terima: generalData.tanggal_serah_terima,
     tempat_serah_terima: generalData.tempat_serah_terima || generalData.wilayah || 'Daop 6 Yogyakarta',
@@ -674,6 +706,7 @@ export default function BastBarangFormPage({ user }) {
 
     const payload = {
       type: 'ho01',
+      ...(generalData.nomor_referensi ? { number: generalData.nomor_referensi } : {}),
       data: buildData(),
       items: buildItems(),
       submit: false,
@@ -785,6 +818,7 @@ export default function BastBarangFormPage({ user }) {
       } else {
         res = await api.createDocument({
           type: 'ho01',
+          ...(generalData.nomor_referensi ? { number: generalData.nomor_referensi } : {}),
           ...(mergedParentIds.length > 0 ? { parent_id: Number(mergedParentIds[0]), parent_ids: mergedParentIds.map(Number) } : {}),
           data,
           items: docItems,
@@ -852,51 +886,11 @@ export default function BastBarangFormPage({ user }) {
             Berita Acara Serah Terima Barang / Perangkat Keras TI antar pegawai PT Kereta Api Indonesia (Persero).
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          <DocumentImportActions
-            type="ho01"
-            mode="form"
-            onPreviewData={(importedData, importedItems) => {
-              if (importedData && typeof importedData === 'object') {
-                setGeneralData((prev) => ({
-                  tanggal_serah_terima: importedData.tanggal_serah_terima || prev.tanggal_serah_terima,
-                  tempat_serah_terima: importedData.tempat_serah_terima || prev.tempat_serah_terima,
-                  nama_unit: importedData.nama_unit || prev.nama_unit,
-                  wilayah: importedData.wilayah || prev.wilayah,
-                }));
-                if (importedData.penyerah) setPenyerah((prev) => ({ ...prev, ...importedData.penyerah }));
-                if (importedData.penerima) setPenerima((prev) => ({ ...prev, ...importedData.penerima }));
-              }
-              if (Array.isArray(importedItems) && importedItems.length > 0) {
-                setItems(importedItems.map((it, idx) => ({ ...mapDocItem(it, idx), id: Date.now() + idx })));
-              }
-              setSubmitSuccess('Data hasil import berhasil dimuat ke dalam formulir HO-01.');
-            }}
-            onDraftCreated={(doc) => {
-              const newId = doc?.id || doc?.document?.id;
-              navigate(newId ? `/bast-barang/${newId}` : '/bast-barang');
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => setIsMergeModalOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-orange-50 hover:bg-orange-100 text-[#f05a22] border border-orange-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-          >
-            <Layers className="w-4 h-4 text-[#f05a22]" />
-            <span>Gabungkan Permohonan Disetujui (Multi-Select)</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleOpenPreviewPdf}
-            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-          >
-            <FileText className="w-3.5 h-3.5 text-sky-600" />
-            Pratinjau PDF
-          </button>
+        <div className="flex items-center self-start md:self-center shrink-0">
           <button
             type="button"
             onClick={() => navigate(isEditMode ? `/bast-barang/${id}` : '/bast-barang')}
-            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors"
+            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
           >
             ← {isEditMode ? 'Kembali ke Dokumen' : 'Kembali ke Daftar'}
           </button>
@@ -907,7 +901,7 @@ export default function BastBarangFormPage({ user }) {
       <div className="border rounded-xl p-4 flex flex-col md:flex-row md:items-center gap-4 mb-6 shadow-xs bg-[#f4f7fa] border-[#e2e8f0]">
         <div className="flex items-center gap-2.5">
           <span className="w-2.5 h-2.5 rounded-full animate-pulse bg-orange-600"></span>
-          <span className="text-sm font-bold text-[#0b2046]">Mode Aktif: Serah Terima Barang [HO - 01]</span>
+          <span className="text-sm font-bold text-[#0b2046]">Mode Aktif: Serah Terima Barang</span>
         </div>
         <div className="px-2.5 py-1 text-xs font-extrabold rounded tracking-wide w-fit bg-blue-100 text-[#0b2046]">
           ALUR DUA PIHAK (TANPA APPROVAL)
@@ -1111,8 +1105,21 @@ export default function BastBarangFormPage({ user }) {
               <tr className="border-b border-black">
                 <td className="w-32 px-2 py-1 font-medium whitespace-nowrap">No. Ref</td>
                 <td className="w-4 px-1 py-1 text-center">:</td>
-                <td className="px-2 py-1 font-mono text-slate-600">
-                  {existingDoc?.number || existingDoc?.data?.nomor_referensi || 'Otomatis (0001/MM/YYYY)'}
+                <td className="px-2 py-0.5">
+                  <input
+                    type="text"
+                    value={generalData.nomor_referensi}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setGeneralData((prev) => ({
+                        ...prev,
+                        nomor_referensi: val,
+                        tanggal_serah_terima: syncIsoDateWithRef(prev.tanggal_serah_terima, val),
+                      }));
+                    }}
+                    placeholder={isFetchingNumber ? 'Memuat No. Ref...' : 'No. Referensi'}
+                    className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-mono font-medium text-black"
+                  />
                 </td>
               </tr>
               <tr className="border-b border-black">
@@ -1962,7 +1969,7 @@ export default function BastBarangFormPage({ user }) {
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-sky-400" />
                 <div>
-                  <h3 className="font-bold text-sm">Pratinjau PDF Berita Acara Serah Terima Barang (HO-01)</h3>
+                  <h3 className="font-bold text-sm">Pratinjau PDF Berita Acara Serah Terima Barang</h3>
                   <p className="text-[11px] text-slate-300">Format resmi langsung dari template backend SIPAKAI</p>
                 </div>
               </div>
@@ -2036,7 +2043,7 @@ export default function BastBarangFormPage({ user }) {
         targetType="ho01"
         sourceType="ho01"
         onSelectPrefill={handleMergePrefill}
-        customTitle="Gabungkan Beberapa Permohonan Serah Terima Barang (HO-01)"
+        customTitle="Gabungkan Beberapa Permohonan Serah Terima Barang"
         customSubtitle="Pilih satu atau beberapa permohonan BAST Barang yang telah disetujui untuk digabungkan ke dalam satu Berita Acara Serah Terima."
       />
     </div>

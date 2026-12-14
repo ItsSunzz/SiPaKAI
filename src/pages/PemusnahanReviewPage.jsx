@@ -64,6 +64,11 @@ export default function PemusnahanReviewPage({ user }) {
   const [pinInput, setPinInput] = useState('123456');
   const [pinError, setPinError] = useState(null);
 
+  // Modal Penolakan Dokumen states
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState(null);
+
   // Status tanda tangan di profil user
   const [hasUserSignature, setHasUserSignature] = useState(user?.has_signature || false);
 
@@ -490,15 +495,25 @@ export default function PemusnahanReviewPage({ user }) {
     }
   };
 
-  // Submit penolakan dokumen secara langsung
-  const handleRejectDocument = async () => {
+  // Buka modal penolakan (mengisi otomatis jika catatan telaah sudah diketik)
+  const handleRejectDocument = () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setRejectError(null);
+    setRejectReason(notes.trim() || '');
+    setIsRejectModalOpen(true);
+  };
+
+  // Eksekusi penolakan dokumen ke backend
+  const handleConfirmRejectDocument = async (e) => {
+    if (e) e.preventDefault();
+    setRejectError(null);
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (!notes.trim()) {
-      setErrorMessage('Catatan telaah wajib diisi saat menolak dokumen agar pemohon mengetahui alasan koreksi.');
-      const notesEl = document.getElementById('disposisi-notes-input');
-      if (notesEl) notesEl.focus();
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError('Alasan penolakan wajib diisi agar pemohon mengetahui bagian yang perlu direvisi.');
       return;
     }
 
@@ -506,17 +521,21 @@ export default function PemusnahanReviewPage({ user }) {
     try {
       const res = await api.actionDocument(doc.id, {
         action: 'reject',
-        notes: notes.trim(),
+        notes: reason,
         next_approver_id: null,
       });
 
+      setIsRejectModalOpen(false);
+      setNotes(reason);
       setSuccessMessage(res?.message || 'Dokumen berhasil ditolak dengan catatan resmi.');
       window.dispatchEvent(new Event('sipakai:notification_refresh'));
       setTimeout(() => {
         loadDocumentData();
-      }, 1000);
+      }, 600);
     } catch (err) {
-      setErrorMessage(err.message || 'Terjadi kesalahan saat memproses penolakan.');
+      const msg = err.message || 'Terjadi kesalahan saat memproses penolakan.';
+      setRejectError(msg);
+      setErrorMessage(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -550,7 +569,7 @@ export default function PemusnahanReviewPage({ user }) {
             Telaah & Disposisi Permohonan Pemusnahan Aset TI
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Formulir telaah teknis Permohonan Pemusnahan Aset [DSP - 01] PT Kereta Api Indonesia (Persero)
+            Formulir telaah teknis Permohonan Pemusnahan Aset PT Kereta Api Indonesia (Persero)
           </p>
         </div>
 
@@ -627,7 +646,7 @@ export default function PemusnahanReviewPage({ user }) {
                 {doc.number || doc.nomor || `DOK-${doc.id}`}
               </span>
               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                DSP-01: Permohonan
+                Permohonan Pemusnahan
               </span>
               {(doc.data?.is_revised || doc.data?.catatan_revisi) && (
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
@@ -778,7 +797,7 @@ export default function PemusnahanReviewPage({ user }) {
                 <div className="flex items-center gap-2">
                   <FileText className="w-4 h-4 text-[#f05a22]" />
                   <span className="text-xs font-bold text-slate-800">
-                    Pratinjau Format Surat Dinas [DSP-01]
+                    Pratinjau Format Surat Dinas Permohonan Pemusnahan
                   </span>
                   <span className="text-[10px] text-slate-500 font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
                     {doc.number || doc.nomor || `DOK-${doc.id}`}
@@ -1314,7 +1333,7 @@ export default function PemusnahanReviewPage({ user }) {
                     <span>Dokumen Disetujui Penuh & Sah</span>
                   </div>
                   <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    Seluruh jenjang verifikasi sesuai pilihan pemohon telah selesai dilaksanakan. Dokumen Permohonan Pemusnahan Aset [DSP-01] telah resmi disetujui dan ditandatangani secara digital.
+                    Seluruh jenjang verifikasi sesuai pilihan pemohon telah selesai dilaksanakan. Dokumen Permohonan Pemusnahan Aset telah resmi disetujui dan ditandatangani secara digital.
                   </p>
                   <button
                     onClick={handleDownloadPdf}
@@ -1541,6 +1560,65 @@ export default function PemusnahanReviewPage({ user }) {
                 title={`Fullscreen Pratinjau Dokumen ${doc.number}`}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Penolakan Dokumen */}
+      {isRejectModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+            <div className="px-6 py-4 bg-rose-700 text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm flex items-center gap-2">
+                <XCircle className="w-4 h-4" />
+                <span>Tolak Permohonan Pemusnahan</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsRejectModalOpen(false)}
+                className="p-1 hover:bg-white/10 rounded-lg text-rose-100 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmRejectDocument} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Alasan Penolakan / Catatan Revisi <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={4}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Tuliskan alasan penolakan atau bagian yang harus diperbaiki oleh pemohon..."
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  autoFocus
+                  required
+                />
+              </div>
+              {rejectError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
+                  {rejectError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsRejectModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <XCircle className="w-3.5 h-3.5" />}
+                  <span>{isSubmitting ? 'Memproses...' : 'Konfirmasi Tolak'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

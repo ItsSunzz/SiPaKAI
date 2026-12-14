@@ -16,8 +16,10 @@ import {
   RotateCcw,
   Info,
   Layers,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { syncIsoDateWithRef } from '../utils/referenceDate';
 import DocumentImportActions from '../components/DocumentImportActions';
 import Dsp01PullModal from '../components/Dsp01PullModal';
 
@@ -142,9 +144,50 @@ export default function BastAplikasiFormPage({ user }) {
   const [previewPdfBlobUrl, setPreviewPdfBlobUrl] = useState(null);
   const [isLoadingPreviewPdf, setIsLoadingPreviewPdf] = useState(false);
   const [previewPdfError, setPreviewPdfError] = useState(null);
+  const [isFetchingNumber, setIsFetchingNumber] = useState(false);
   const blobUrlRef = useRef(null);
 
   const isRevisionMode = isEditMode && ['rejected', 'ditolak'].includes(docStatus);
+
+  const applyTanggalRef = (isoDate) => {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return {};
+    const dt = new Date(`${isoDate}T00:00:00`);
+    if (Number.isNaN(dt.getTime())) return { tanggal_ref: isoDate };
+    return {
+      tanggal_ref: isoDate,
+      hari_pelaksanaan: dt.toLocaleDateString('id-ID', { weekday: 'long' }),
+      tanggal_pelaksanaan: dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }),
+    };
+  };
+
+  const fetchAutoDocumentNumber = async (targetDate = docMeta.tanggal_ref) => {
+    try {
+      setIsFetchingNumber(true);
+      const res = await api.getReferenceNumber('ho02', targetDate);
+      const generated = res?.nomor_referensi || res?.reference_number || res?.number;
+      if (generated) {
+        setDocMeta((prev) => {
+          const syncedIso = syncIsoDateWithRef(prev.tanggal_ref, generated);
+          return {
+            ...prev,
+            no_ref: generated,
+            ...(syncedIso !== prev.tanggal_ref ? applyTanggalRef(syncedIso) : {}),
+          };
+        });
+      }
+    } catch (err) {
+      console.warn('Gagal mengambil nomor referensi HO-02 otomatis dari backend:', err);
+    } finally {
+      setIsFetchingNumber(false);
+    }
+  };
+
+  const ho02YearMonth = (docMeta.tanggal_ref || '').slice(0, 7);
+  useEffect(() => {
+    if (!isEditMode && docMeta.tanggal_ref) {
+      fetchAutoDocumentNumber(docMeta.tanggal_ref);
+    }
+  }, [isEditMode, ho02YearMonth]);
 
   // ---------- EFFECTS ----------
   useEffect(() => {
@@ -244,11 +287,6 @@ export default function BastAplikasiFormPage({ user }) {
     if (headerData && typeof headerData === 'object') {
       setDocMeta((prev) => ({
         ...prev,
-        no_ref:
-          headerData.nomor_referensi ||
-          headerData.no_ref ||
-          headerData.ref_number ||
-          prev.no_ref,
         business_area: headerData.business_area || prev.business_area,
       }));
       if (headerData.penerima && headerData.penerima.nama) {
@@ -297,7 +335,7 @@ export default function BastAplikasiFormPage({ user }) {
             no_dokumen: d.no_dokumen || prev.no_dokumen,
             tanggal_terbit: d.tanggal_terbit || prev.tanggal_terbit,
             versi: d.versi || prev.versi,
-            no_ref: d.ref_number || d.no_ref || prev.no_ref,
+            no_ref: doc.number || d.nomor_referensi || d.ref_number || d.no_ref || prev.no_ref,
             tanggal_ref: d.tanggal_ref || prev.tanggal_ref,
             business_area: d.business_area || prev.business_area,
             hari_pelaksanaan: d.hari_pelaksanaan || prev.hari_pelaksanaan,
@@ -451,6 +489,8 @@ export default function BastAplikasiFormPage({ user }) {
         template: 'manual',
         data: {
           ...docMeta,
+          nomor_referensi: docMeta.no_ref,
+          ref_number: docMeta.no_ref,
           penyerah,
           penerima,
           metode_ttd: metodeTtd,
@@ -524,6 +564,7 @@ export default function BastAplikasiFormPage({ user }) {
     }));
     return {
       type: 'ho02',
+      ...(docMeta.no_ref ? { number: docMeta.no_ref } : {}),
       ...(mergedParentIds.length > 0 ? { parent_id: Number(mergedParentIds[0]), parent_ids: mergedParentIds.map(Number) } : {}),
       title: `BAST User Aplikasi - ${penerima.nama}`,
       status: asDraft ? 'draft' : 'pending',
@@ -535,6 +576,7 @@ export default function BastAplikasiFormPage({ user }) {
         no_dokumen: docMeta.no_dokumen,
         tanggal_terbit: docMeta.tanggal_terbit,
         versi: docMeta.versi,
+        nomor_referensi: docMeta.no_ref,
         ref_number: docMeta.no_ref,
         tanggal_ref: docMeta.tanggal_ref,
         business_area: docMeta.business_area,
@@ -578,7 +620,7 @@ export default function BastAplikasiFormPage({ user }) {
           await api.reviseDocument(id, {
             data: payload.data,
             items: payload.items,
-            catatan_revisi: 'Telah diperbaiki dan diajukan ulang melalui form BAST User Aplikasi (HO-02)',
+            catatan_revisi: 'Telah diperbaiki dan diajukan ulang melalui formulir BAST User Aplikasi',
           });
           showToast('Revisi BAST User Aplikasi berhasil dikirim ulang ke Verifikator 1.');
         } else {
@@ -660,58 +702,11 @@ export default function BastAplikasiFormPage({ user }) {
             Formulir Berita Acara Serah Terima Hak Akses dan Kredensial User Aplikasi Sistem Informasi PT Kereta Api Indonesia (Persero).
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          <DocumentImportActions
-            type="ho02"
-            mode="form"
-            onImportedPreview={({ data: importedData, items: importedItems }) => {
-              if (importedData && typeof importedData === 'object') {
-                setDocMeta((prev) => ({
-                  ...prev,
-                  no_ref: importedData.ref_number || importedData.no_ref || prev.no_ref,
-                  tanggal_ref: importedData.tanggal_ref || prev.tanggal_ref,
-                  business_area: importedData.business_area || prev.business_area,
-                }));
-                if (importedData.penyerah) setPenyerah((prev) => ({ ...prev, ...importedData.penyerah }));
-                if (importedData.penerima) setPenerima((prev) => ({ ...prev, ...importedData.penerima }));
-                if (importedData.keperluan) setKeperluan(importedData.keperluan);
-              }
-              if (Array.isArray(importedItems) && importedItems.length > 0) {
-                setAccounts(
-                  importedItems.map((it, idx) => ({
-                    id: idx + 1,
-                    nama_aplikasi: it.nama_aplikasi || it.aplikasi || '',
-                    username: it.username || '',
-                    password: it.password || '',
-                    show_password: false,
-                  }))
-                );
-              }
-            }}
-            onDraftCreated={(doc) => {
-              if (doc?.id) navigate(`/bast-aplikasi/${doc.id}/edit`);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => setIsMergeModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#EE7623] border border-orange-200 text-xs font-bold shadow-2xs transition-colors cursor-pointer"
-          >
-            <Layers className="w-4 h-4 text-[#EE7623]" />
-            <span>Gabungkan Permohonan (Multi-Select)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenPreviewPdf()}
-            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-          >
-            <FileText className="w-3.5 h-3.5 text-sky-600" />
-            Pratinjau PDF
-          </button>
+        <div className="flex items-center self-start md:self-center shrink-0">
           <button
             type="button"
             onClick={() => navigate('/bast-aplikasi')}
-            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-lg text-xs font-semibold transition-colors"
+            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
           >
             ← Kembali ke Daftar
           </button>
@@ -729,10 +724,10 @@ export default function BastAplikasiFormPage({ user }) {
           <span className="text-sm font-bold text-[#0b2046]">
             Mode Aktif:{' '}
             {isRevisionMode
-              ? 'Formulir Revisi BAST User Aplikasi [HO - 02]'
+              ? 'Formulir Revisi BAST User Aplikasi'
               : isEditMode
-                ? 'Sunting Draf BAST User Aplikasi [HO - 02]'
-                : 'Formulir BAST User Aplikasi [HO - 02]'}
+                ? 'Sunting Draf BAST User Aplikasi'
+                : 'Formulir BAST User Aplikasi'}
           </span>
         </div>
         <div
@@ -902,8 +897,18 @@ export default function BastAplikasiFormPage({ user }) {
                   <input
                     type="text"
                     value={docMeta.no_ref}
-                    onChange={(e) => updateMeta('no_ref', e.target.value)}
-                    placeholder="Otomatis (0001/MM/YYYY)"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDocMeta((prev) => {
+                        const syncedIso = syncIsoDateWithRef(prev.tanggal_ref, val);
+                        return {
+                          ...prev,
+                          no_ref: val,
+                          ...(syncedIso !== prev.tanggal_ref ? applyTanggalRef(syncedIso) : {}),
+                        };
+                      });
+                    }}
+                    placeholder={isFetchingNumber ? 'Memuat No. Ref...' : 'No. Referensi'}
                     className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-mono text-black"
                   />
                 </td>
@@ -915,7 +920,9 @@ export default function BastAplikasiFormPage({ user }) {
                   <input
                     type="date"
                     value={docMeta.tanggal_ref}
-                    onChange={(e) => updateMeta('tanggal_ref', e.target.value)}
+                    onChange={(e) =>
+                      setDocMeta((prev) => ({ ...prev, ...applyTanggalRef(e.target.value) }))
+                    }
                     className="w-full bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-black text-xs font-medium text-black"
                   />
                 </td>
@@ -1465,7 +1472,7 @@ export default function BastAplikasiFormPage({ user }) {
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-sky-400" />
                 <div>
-                  <h3 className="font-bold text-sm">Pratinjau PDF Formulir BAST User Aplikasi (HO-02)</h3>
+                  <h3 className="font-bold text-sm">Pratinjau PDF Formulir BAST User Aplikasi</h3>
                   <p className="text-[11px] text-slate-300">Format standar resmi KAI langsung dari template DomPDF backend</p>
                 </div>
               </div>
@@ -1626,7 +1633,7 @@ export default function BastAplikasiFormPage({ user }) {
         targetType="ho02"
         sourceType="ho02"
         onSelectPrefill={handleMergePrefill}
-        customTitle="Gabungkan Beberapa Permohonan User Aplikasi (HO-02)"
+        customTitle="Gabungkan Beberapa Permohonan User Aplikasi"
         customSubtitle="Pilih satu atau beberapa permohonan User Aplikasi yang telah disetujui untuk digabungkan ke dalam satu Berita Acara Serah Terima User Aplikasi."
       />
     </div>

@@ -449,7 +449,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
       name: v1User ? (v1User.nama || v1User.name) : 'Pejabat Penyetuju (Verifikator I)',
       nip: v1User?.nip || '',
       jabatan: formatJabatan(v1User?.jabatan) || 'Verifikator I (Penyetuju)',
-      desc: 'Verifikasi kelengkapan daftar aset & kesesuaian Berita Acara Pemusnahan (DSP-02).',
+      desc: 'Verifikasi kelengkapan daftar aset & kesesuaian Berita Acara Pemusnahan.',
       isApproved:
         isApproved ||
         (Array.isArray(doc?.verification_steps)
@@ -520,7 +520,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
             Telaah &amp; Disposisi Penghapusan Aset TI
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Formulir Penghapusan Aset Teknologi Informasi [DSP - 03 • FR.SM/TI/015.007/10-2020] PT Kereta Api Indonesia (Persero)
+            Formulir Penghapusan Aset Teknologi Informasi PT Kereta Api Indonesia (Persero)
           </p>
         </div>
 
@@ -595,7 +595,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-mono text-sm font-extrabold text-[#0b2046]">{docNumber}</span>
               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                DSP-03: Penghapusan Aset TI
+                Penghapusan Aset TI
               </span>
               {(d.is_revised || d.catatan_revisi) && (
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
@@ -720,7 +720,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
 
                 <div>
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                    Referensi Berita Acara Pemusnahan (DSP-02)
+                    Referensi Berita Acara Pemusnahan
                   </label>
                   <div className="font-mono text-xs font-bold text-blue-800 mt-0.5 bg-blue-50/70 p-2 rounded-lg border border-blue-200 inline-block">
                     {phRefLabel}
@@ -822,7 +822,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
 
             <div className="p-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px]">
-                Seluruh barang/aset di atas telah melalui tahap Berita Acara Pemusnahan [DSP-02] dan diajukan untuk penghapusan aktiva TI.
+                Seluruh barang/aset di atas telah melalui tahap Berita Acara Pemusnahan dan diajukan untuk penghapusan aktiva TI.
               </span>
               <span className="text-[11px] font-bold text-slate-700">
                 Kondisi: {d.status_kondisi || 'Dimusnahkan'}
@@ -837,11 +837,11 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
               <span>Protokol Penghapusan Aktiva &amp; Rekonsiliasi Inventaris TI</span>
             </div>
             <p className="text-[11px] text-slate-600 leading-relaxed">
-              Formulir Penghapusan Aset Teknologi Informasi [DSP-03] merupakan tahap akhir dari rangkaian penghapusan aset TI PT Kereta Api Indonesia (Persero). Setelah disetujui penuh oleh pejabat Penyetuju dan Mengetahui, daftar perangkat ini resmi dikeluarkan dari daftar inventaris aktif perusahaan.
+              Formulir Penghapusan Aset Teknologi Informasi merupakan tahap akhir dari rangkaian penghapusan aset TI PT Kereta Api Indonesia (Persero). Setelah disetujui penuh oleh pejabat Penyetuju dan Mengetahui, daftar perangkat ini resmi dikeluarkan dari daftar inventaris aktif perusahaan.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-semibold text-slate-700">
               <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                <Check className="w-3.5 h-3.5 text-emerald-600" /> Mengacu BA Pemusnahan (DSP-02 Approved)
+                <Check className="w-3.5 h-3.5 text-emerald-600" /> Mengacu Berita Acara Pemusnahan Disetujui
               </span>
               <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
                 <Check className="w-3.5 h-3.5 text-emerald-600" /> Rekonsiliasi Aktiva SAP
@@ -862,7 +862,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-[#f05a22]" />
               <span className="text-xs font-bold text-slate-800">
-                Pratinjau Format Penghapusan Aset TI [DSP-03]
+                Pratinjau Format Penghapusan Aset TI
               </span>
               <span className="text-[10px] text-slate-500 font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
                 {docNumber}
@@ -991,11 +991,11 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
                   <span>Alur Persetujuan Berjenjang</span>
                 </h3>
                 <p className="text-[10px] text-slate-500 mt-0.5">
-                  Pelaksana, Verifikator Penyetuju, Pejabat Mengetahui &amp; Saksi (DSP-03)
+                  Pelaksana, Verifikator Penyetuju, Pejabat Mengetahui &amp; Saksi
                 </p>
               </div>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
-                DSP-03 TTE
+                TTE Resmi
               </span>
             </div>
 
@@ -1250,7 +1250,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
                     <span>Dokumen Disetujui Penuh &amp; Sah</span>
                   </div>
                   <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    Seluruh jenjang verifikasi telah selesai dilaksanakan. Formulir Penghapusan Aset TI [DSP-03] telah resmi disetujui, ditandatangani secara digital, dan tercatat dalam Daftar Arsip Penghapusan Aset TI.
+                    Seluruh jenjang verifikasi telah selesai dilaksanakan. Formulir Penghapusan Aset TI telah resmi disetujui, ditandatangani secara digital, dan tercatat dalam Daftar Arsip Penghapusan Aset TI.
                   </p>
                   <button
                     type="button"
@@ -1302,7 +1302,7 @@ export default function PenghapusanPreviewPage({ user, onDocumentUpdated }) {
                 <FileText className="w-5 h-5 text-[#f05a22]" />
                 <div>
                   <h3 className="text-sm font-bold">Pratinjau Dokumen Resmi &mdash; {docNumber}</h3>
-                  <p className="text-[11px] text-slate-300">Formulir Penghapusan Aset TI [DSP-03] PT Kereta Api Indonesia (Persero)</p>
+                  <p className="text-[11px] text-slate-300">Formulir Penghapusan Aset TI PT Kereta Api Indonesia (Persero)</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">

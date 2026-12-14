@@ -3,11 +3,11 @@ import { X, Send, Save, AlertCircle, FilePlus2 } from 'lucide-react'
 import { api } from '../services/api'
 
 const MODULE_TITLES = {
-  dsp01: 'Permohonan Pemusnahan Aset TI (DSP-01)',
-  dsp02: 'Berita Acara Pemusnahan Aset (DSP-02)',
-  dsp03: 'Form Penghapusan Aset TI (DSP-03)',
-  ho01: 'Berita Acara Serah Terima Barang (HO-01)',
-  ho02: 'BAST User & Hak Akses Aplikasi (HO-02)',
+  dsp01: 'Permohonan Pemusnahan Aset TI',
+  dsp02: 'Berita Acara Pemusnahan Aset',
+  dsp03: 'Form Penghapusan Aset TI',
+  ho01: 'Berita Acara Serah Terima Barang',
+  ho02: 'BAST User & Hak Akses Aplikasi',
 }
 
 export default function DocumentCreateModal({ type, currentUser, onClose, onSuccess }) {

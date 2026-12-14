@@ -68,6 +68,9 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
   const [isSigning, setIsSigning] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [signError, setSignError] = useState(null);
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState(null);
 
   // Canvas TTD & Signature Mode (3 Pilihan: draw | upload | saved)
   const canvasRef = useRef(null);
@@ -403,15 +406,25 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
     }
   };
 
-  // Submit penolakan Berita Acara secara langsung
-  const handleRejectDocument = async () => {
+  // Buka modal penolakan Berita Acara
+  const handleRejectDocument = () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setRejectError(null);
+    setRejectReason(notesInput.trim() || '');
+    setIsRejectModalOpen(true);
+  };
+
+  // Eksekusi penolakan Berita Acara ke backend
+  const handleConfirmRejectDocument = async (e) => {
+    if (e) e.preventDefault();
+    setRejectError(null);
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (!notesInput.trim()) {
-      setErrorMessage('Catatan telaah wajib diisi saat menolak dokumen agar pemohon mengetahui alasan koreksi.');
-      const notesEl = document.getElementById('ba-disposisi-notes-input');
-      if (notesEl) notesEl.focus();
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError('Alasan penolakan wajib diisi agar pemohon mengetahui bagian yang perlu direvisi.');
       return;
     }
 
@@ -419,15 +432,19 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
     try {
       const res = await api.actionDocument(doc.id, {
         action: 'reject',
-        notes: notesInput.trim(),
+        notes: reason,
         next_approver_id: null,
       });
+      setIsRejectModalOpen(false);
+      setNotesInput(reason);
       setSuccessMessage(res?.message || 'Berita Acara berhasil ditolak dengan catatan resmi.');
       window.dispatchEvent(new Event('sipakai:notification_refresh'));
       await loadData();
       if (onDocumentUpdated) onDocumentUpdated();
     } catch (err) {
-      setErrorMessage(err.message || 'Terjadi kesalahan saat memproses penolakan.');
+      const msg = err.message || 'Terjadi kesalahan saat memproses penolakan.';
+      setRejectError(msg);
+      setErrorMessage(msg);
     } finally {
       setIsRejecting(false);
     }
@@ -602,7 +619,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
             Telaah &amp; Disposisi Berita Acara Pemusnahan Aset TI
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Berita Acara Pelaksanaan Pemusnahan Aset TI [DSP - 02] PT Kereta Api Indonesia (Persero)
+            Berita Acara Pelaksanaan Pemusnahan Aset TI PT Kereta Api Indonesia (Persero)
           </p>
         </div>
 
@@ -677,7 +694,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-mono text-sm font-extrabold text-[#0b2046]">{baDocNumber}</span>
               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                DSP-02: Berita Acara Pemusnahan
+                Berita Acara Pemusnahan
               </span>
               {(data.is_revised || data.catatan_revisi) && (
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
@@ -825,7 +842,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
 
                 <div>
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                    Referensi Permohonan Pemusnahan (DSP-01)
+                    Referensi Permohonan Pemusnahan
                   </label>
                   <div className="font-mono text-xs font-bold text-blue-800 mt-0.5 bg-blue-50/70 p-2 rounded-lg border border-blue-200 inline-block">
                     {baRefLabel}
@@ -923,7 +940,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
 
             <div className="p-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px]">
-                Seluruh aset di atas telah dilaksanakan pemusnahannya secara fisik dan dicatat dalam Berita Acara Pemusnahan [DSP-02].
+                Seluruh aset di atas telah dilaksanakan pemusnahannya secara fisik dan dicatat dalam Berita Acara Pemusnahan.
               </span>
               <span className="text-[11px] font-bold text-slate-700">
                 Total Item: {baItems.length} Aset TI
@@ -949,7 +966,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
                 <Check className="w-3.5 h-3.5 text-emerald-600" /> Disaksikan 4 Pihak Otorisator
               </span>
               <span className="inline-flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                <Check className="w-3.5 h-3.5 text-emerald-600" /> Siap Ditarik ke Penghapusan Aset (DSP-03)
+                <Check className="w-3.5 h-3.5 text-emerald-600" /> Siap Ditarik ke Penghapusan Aset
               </span>
             </div>
           </section>
@@ -964,7 +981,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-[#f05a22]" />
               <span className="text-xs font-bold text-slate-800">
-                Pratinjau Format Berita Acara Pemusnahan [DSP-02]
+                Pratinjau Format Berita Acara Pemusnahan
               </span>
               <span className="text-[10px] text-slate-500 font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
                 {baDocNumber}
@@ -1036,7 +1053,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
               <div className="absolute inset-0 z-10 bg-slate-50/90 backdrop-blur-2xs flex flex-col items-center justify-center gap-2 text-slate-500">
                 <RefreshCw className="w-8 h-8 animate-spin text-[#f05a22]" />
                 <span className="text-xs font-bold text-slate-800">Menyiapkan pratinjau berita acara resmi...</span>
-                <span className="text-[11px] text-slate-400">Merender format Berita Acara [DSP-02] &amp; e-Sign 4 pihak</span>
+                <span className="text-[11px] text-slate-400">Merender format Berita Acara &amp; e-Sign 4 pihak</span>
               </div>
             )}
 
@@ -1093,7 +1110,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
                   <span>Alur Persetujuan Berjenjang</span>
                 </h3>
                 <p className="text-[10px] text-slate-500 mt-0.5">
-                  Verifikasi &amp; pengesahan TTE 4 pihak Berita Acara Pemusnahan (DSP-02)
+                  Verifikasi &amp; pengesahan TTE 4 pihak Berita Acara Pemusnahan
                 </p>
               </div>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
@@ -1359,7 +1376,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
                     <span>Dokumen Disetujui Penuh &amp; Sah</span>
                   </div>
                   <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    Seluruh 4 pihak verifikator telah selesai mengesahkan Berita Acara Pemusnahan Aset TI [DSP-02]. Dokumen kini masuk ke Daftar Arsip dan siap ditarik pada modul Penghapusan Aset TI [DSP-03].
+                    Seluruh 4 pihak verifikator telah selesai mengesahkan Berita Acara Pemusnahan Aset TI. Dokumen kini masuk ke Daftar Arsip dan siap ditarik pada modul Penghapusan Aset TI.
                   </p>
                   <button
                     type="button"
@@ -1411,7 +1428,7 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
                 <FileText className="w-5 h-5 text-[#f05a22]" />
                 <div>
                   <h3 className="text-sm font-bold">Pratinjau Dokumen Resmi &mdash; {baDocNumber}</h3>
-                  <p className="text-[11px] text-slate-300">Berita Acara Pemusnahan Aset TI [DSP-02] PT Kereta Api Indonesia (Persero)</p>
+                  <p className="text-[11px] text-slate-300">Berita Acara Pemusnahan Aset TI PT Kereta Api Indonesia (Persero)</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1549,6 +1566,65 @@ export default function BaPemusnahanPreviewPage({ user, onDocumentUpdated }) {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Penolakan Berita Acara */}
+      {isRejectModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+            <div className="px-6 py-4 bg-rose-700 text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm flex items-center gap-2">
+                <XCircle className="w-4 h-4" />
+                <span>Tolak Berita Acara Pemusnahan</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsRejectModalOpen(false)}
+                className="p-1 hover:bg-white/10 rounded-lg text-rose-100 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmRejectDocument} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Alasan Penolakan / Catatan Revisi <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={4}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Tuliskan alasan penolakan atau bagian yang harus diperbaiki oleh pemohon..."
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  autoFocus
+                  required
+                />
+              </div>
+              {rejectError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
+                  {rejectError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsRejectModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isRejecting}
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {isRejecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <XCircle className="w-3.5 h-3.5" />}
+                  <span>{isRejecting ? 'Memproses...' : 'Konfirmasi Tolak'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

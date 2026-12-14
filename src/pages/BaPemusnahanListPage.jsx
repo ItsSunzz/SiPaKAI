@@ -27,19 +27,14 @@ import {
   ModuleListBanner,
   ModuleActionBar,
   ModuleStatCards,
+  ModuleStatusNotices,
   downloadBackendPdfTemplate,
 } from '../components/ModuleListHeader';
 
-// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+// Cek apakah dokumen sudah selesai disetujui oleh backend
 const isFullyApprovedDoc = (doc) => {
   const st = String(doc?.status || '').toLowerCase();
-  if (st !== 'approved' && st !== 'signed' && st !== 'selesai') return false;
-  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
-    return doc.verification_steps.every(
-      (step) => String(step.status || '').toLowerCase() === 'approved'
-    );
-  }
-  return true;
+  return st === 'approved' || st === 'signed' || st === 'selesai' || st === 'disetujui';
 };
 
 export default function BaPemusnahanListPage({ user }) {
@@ -66,7 +61,7 @@ export default function BaPemusnahanListPage({ user }) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [unitFilter, setUnitFilter] = useState('all');
+  const [unitFilter, setUnitFilter] = useState('');
   const [actionNotice, setActionNotice] = useState(null);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
@@ -77,10 +72,10 @@ export default function BaPemusnahanListPage({ user }) {
         'dsp02',
         'Template-DSP02-Berita-Acara-Pemusnahan.docx'
       );
-      setActionNotice('Template Berita Acara Pemusnahan (DSP-02) (.docx) berhasil diunduh.');
+      setActionNotice('Template Berita Acara Pemusnahan(.docx) berhasil diunduh.');
       setTimeout(() => setActionNotice(null), 4000);
     } catch (err) {
-      alert(err?.message || 'Gagal mengunduh template DSP-02 dari backend.');
+      alert(err?.message || 'Gagal mengunduh template dari backend.');
     } finally {
       setIsDownloadingTemplate(false);
     }
@@ -258,16 +253,16 @@ export default function BaPemusnahanListPage({ user }) {
             month: 'short',
             year: 'numeric',
           }),
-          status: doc.status || 'in_review',
+          status: String(doc.status || 'in_review').toLowerCase(),
           is_fully_approved: fullyApproved,
           penyetuju_id: doc.penyetuju_id,
           current_step: currentStepNumber,
           current_approver_name: approverName,
           status_label: fullyApproved
-            ? 'Disetujui Semua Verifikator (Diarsipkan)'
-            : doc.status === 'rejected'
+            ? 'Disetujui / Selesai'
+            : ['rejected', 'ditolak'].includes(String(doc.status || '').toLowerCase())
             ? 'Ditolak / Revisi'
-            : doc.status === 'draft'
+            : ['draft', 'draf'].includes(String(doc.status || '').toLowerCase())
             ? 'Draf Berita Acara'
             : stepLabel,
         };
@@ -317,8 +312,8 @@ export default function BaPemusnahanListPage({ user }) {
             (doc.status === 'rejected' || doc.status === 'ditolak'));
 
     const matchUnit =
-      unitFilter === 'all' ||
-      doc.requester_unit?.toLowerCase().includes(unitFilter.toLowerCase());
+      !unitFilter.trim() ||
+      doc.requester_unit?.toLowerCase().includes(unitFilter.trim().toLowerCase());
 
     return matchQuery && matchStatus && matchUnit;
   });
@@ -333,19 +328,22 @@ export default function BaPemusnahanListPage({ user }) {
       doc.requester_name?.toLowerCase().includes(q) ||
       doc.category_label?.toLowerCase().includes(q);
     const matchUnit =
-      unitFilter === 'all' ||
-      doc.requester_unit?.toLowerCase().includes(unitFilter.toLowerCase());
+      !unitFilter.trim() ||
+      doc.requester_unit?.toLowerCase().includes(unitFilter.trim().toLowerCase());
     return matchQuery && matchUnit;
   });
 
   // Overall module metrics
   const totalCount = baDocs.length;
+  const draftCount = baInProgressDocs.filter(
+    (d) => d.status === 'draft' || d.status === 'draf'
+  ).length;
   const pendingCount = baInProgressDocs.filter(
     (d) => d.status === 'in_review' || d.status === 'pending'
   ).length;
   const approvedCount = baArsipApprovedDocs.length;
-  const rejectedOrDraftCount = baInProgressDocs.filter(
-    (d) => d.status === 'rejected' || d.status === 'draft' || d.status === 'draf'
+  const rejectedCount = baInProgressDocs.filter(
+    (d) => d.status === 'rejected' || d.status === 'ditolak'
   ).length;
 
   const toggleSelectPermohonan = (docId) => {
@@ -479,8 +477,8 @@ export default function BaPemusnahanListPage({ user }) {
         title="Berita Acara Pemusnahan Aset"
         description={
           activeTab === 'permohonan'
-            ? 'Daftar Berita Acara Pemusnahan (DSP-02) yang belum selesai disetujui semua verifikator serta daftar Permohonan Pemusnahan (DSP-01 Approved) yang siap dibuat/digabung.'
-            : 'Daftar Arsip Berita Acara Pemusnahan (DSP-02) yang telah disetujui penuh oleh semua verifikator.'
+            ? 'Daftar Berita Acara Pemusnahan yang belum selesai disetujui semua verifikator serta daftar Permohonan Pemusnahan yang siap dibuat/digabung.'
+            : 'Daftar Arsip Berita Acara Pemusnahan yang telah disetujui penuh oleh semua verifikator.'
         }
       />
 
@@ -488,7 +486,7 @@ export default function BaPemusnahanListPage({ user }) {
       <ModuleActionBar
         onDownloadTemplate={handleDownloadTemplate}
         isDownloadingTemplate={isDownloadingTemplate}
-        downloadTitle="Unduh Template Resmi Word (.docx) Berita Acara Pemusnahan (DSP-02)"
+        downloadTitle="Unduh Template Resmi Word (.docx) Berita Acara Pemusnahan"
         onRefresh={fetchAllData}
         isLoading={isLoading}
         onCreate={() => navigate('/berita-acara-pemusnahan/create')}
@@ -508,10 +506,10 @@ export default function BaPemusnahanListPage({ user }) {
         selectedApprovedCount={selectedPermohonanIds.length}
         onCreateMergedBa={handleCreateMergedBeritaAcara}
         onClearSelection={() => setSelectedPermohonanIds([])}
-        moduleName="Permohonan Pemusnahan (DSP-01)"
+        moduleName="Permohonan Pemusnahan"
         permohonanLabel="Daftar Berita Acara Pemusnahan"
         arsipLabel="Daftar Arsip Berita Acara Pemusnahan"
-        mergeActionLabel="Gabung Permohonan DSP-01 ke BA"
+        mergeActionLabel="Gabung Permohonan ke Berita Acara"
         mergeSubmitLabel="Buat 1 Berita Acara Gabungan"
       />
 
@@ -520,8 +518,7 @@ export default function BaPemusnahanListPage({ user }) {
         totalCount={totalCount}
         pendingCount={pendingCount}
         approvedCount={approvedCount}
-        rejectedCount={rejectedOrDraftCount}
-        rejectedLabel="Ditolak / Draf"
+        rejectedCount={rejectedCount}
         activeTab={activeTab}
         statusFilter={statusFilter}
         onSelectCard={(key) => {
@@ -537,6 +534,16 @@ export default function BaPemusnahanListPage({ user }) {
         }}
       />
 
+      {/* Notice for Rejected & Draft Documents (Tab 1) */}
+      <ModuleStatusNotices
+        activeTab={activeTab}
+        rejectedCount={rejectedCount}
+        draftCount={draftCount}
+        statusFilter={statusFilter}
+        onToggleFilter={setStatusFilter}
+        moduleLabel="Berita Acara Pemusnahan"
+      />
+
       {/* Filters Bar */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[260px]">
@@ -547,8 +554,8 @@ export default function BaPemusnahanListPage({ user }) {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               activeTab === 'permohonan'
-                ? 'Cari No. Berita Acara DSP-02, Permohonan DSP-01 Approved, atau Aset...'
-                : 'Cari Arsip Berita Acara Pemusnahan (DSP-02) yang telah disetujui...'
+                ? 'Cari No. Berita Acara, Permohonan Approved, atau Aset...'
+                : 'Cari Arsip Berita Acara Pemusnahan yang telah disetujui...'
             }
             className="w-full h-11 pl-11 pr-4 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15"
           />
@@ -561,34 +568,33 @@ export default function BaPemusnahanListPage({ user }) {
               className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[200px]"
             >
               <option value="all">Semua Status Proses</option>
-              <option value="draft">Draf Berita Acara</option>
+              <option value="draft">
+                Draf Berita Acara {draftCount > 0 ? `(${draftCount})` : ''}
+              </option>
               <option value="in_review">Menunggu Persetujuan</option>
-              <option value="rejected">Ditolak / Revisi</option>
+              <option value="rejected">
+                Ditolak / Revisi {rejectedCount > 0 ? `(${rejectedCount})` : ''}
+              </option>
             </select>
             <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         )}
         <div className="relative">
-          <select
+          <input
+            type="text"
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
-            className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[190px]"
-          >
-            <option value="all">Semua Wilayah / Unit</option>
-            <option value="Kantor Pusat">Kantor Pusat</option>
-            <option value="DAOP 1">DAOP 1 Jakarta</option>
-            <option value="DAOP 6">DAOP 6 Yogyakarta</option>
-            <option value="Balai Yasa">Balai Yasa Manggarai</option>
-          </select>
-          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            placeholder="Filter Wilayah / Unit..."
+            className="h-11 px-4 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 min-w-[190px]"
+          />
         </div>
-        {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
+        {(searchQuery || statusFilter !== 'all' || unitFilter.trim()) && (
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               setStatusFilter('all');
-              setUnitFilter('all');
+              setUnitFilter('');
             }}
             className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
@@ -605,10 +611,10 @@ export default function BaPemusnahanListPage({ user }) {
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <div>
                 <h2 className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
-                  Permohonan Pemusnahan (DSP-01) Berstatus Approved — Siap Dibuat / Digabung ke Berita Acara ({filteredApprovedDsp01.length})
+                  Permohonan Pemusnahan Berstatus Approved — Siap Dibuat / Digabung ke Berita Acara ({filteredApprovedDsp01.length})
                 </h2>
                 <p className="text-[11px] text-emerald-800/80">
-                  Hanya permohonan DSP-01 yang telah disetujui penuh oleh semua verifikator yang tampil di sini. Centang beberapa untuk digabung ke 1 Berita Acara.
+                  Hanya permohonan pemusnahan yang telah disetujui penuh oleh semua verifikator yang tampil di sini. Centang beberapa untuk digabung ke 1 Berita Acara.
                 </p>
               </div>
             </div>
@@ -619,7 +625,7 @@ export default function BaPemusnahanListPage({ user }) {
               <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-600 font-bold tracking-wider">
                 <tr>
                   <th className="px-4 py-3 w-12 text-center">GABUNG</th>
-                  <th className="px-4 py-3">NOMOR PERMOHONAN (DSP-01)</th>
+                  <th className="px-4 py-3">NOMOR PERMOHONAN</th>
                   <th className="px-4 py-3">OBJEK &amp; PERANGKAT TI</th>
                   <th className="px-4 py-3">TANGGAL</th>
                   <th className="px-4 py-3">PEMOHON &amp; UNIT</th>
@@ -631,13 +637,13 @@ export default function BaPemusnahanListPage({ user }) {
                 {isLoading ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
-                      Memuat daftar Permohonan Pemusnahan (DSP-01 Approved)...
+                      Memuat daftar Permohonan Pemusnahan
                     </td>
                   </tr>
                 ) : filteredApprovedDsp01.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
-                      Belum ada Permohonan Pemusnahan (DSP-01) yang berstatus Approved.
+                      Belum ada Permohonan Pemusnahan yang berstatus Approved.
                     </td>
                   </tr>
                 ) : (
@@ -657,7 +663,7 @@ export default function BaPemusnahanListPage({ user }) {
                             type="button"
                             onClick={() => toggleSelectPermohonan(doc.id)}
                             className="inline-flex items-center justify-center text-slate-400 hover:text-[#f05a22] transition cursor-pointer"
-                            title="Centang untuk menggabungkan ke 1 Berita Acara DSP-02"
+                            title="Centang untuk menggabungkan ke 1 Berita Acara"
                           >
                             {isSelectedForBa ? (
                               <CheckSquare className="w-4 h-4 text-[#f05a22]" />
@@ -670,7 +676,7 @@ export default function BaPemusnahanListPage({ user }) {
                           <div className="font-bold text-[#0b2046] font-mono text-xs">
                             {doc.number}
                           </div>
-                          <div className="text-[10px] text-slate-400">DSP-01 Approved</div>
+                          <div className="text-[10px] text-slate-400">Permohonan Pemusnahan Approved</div>
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-800 max-w-[220px] truncate">
@@ -711,8 +717,8 @@ export default function BaPemusnahanListPage({ user }) {
                               type="button"
                               onClick={() => handleOpenReview(doc)}
                               className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all cursor-pointer"
-                              title="Lihat Rincian DSP-01"
-                              aria-label="Lihat Rincian DSP-01"
+                              title="Lihat Rincian Permohonan"
+                              aria-label="Lihat Rincian Permohonan"
                             >
                               <Eye className="w-4 h-4 text-slate-600" />
                             </button>
@@ -733,8 +739,8 @@ export default function BaPemusnahanListPage({ user }) {
         <div className="px-5 py-3.5 bg-[#eef2f7]/60 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-xs font-extrabold text-[#0b2046] uppercase tracking-wider">
             {activeTab === 'permohonan'
-              ? `Pengajuan Berita Acara Pemusnahan (DSP-02) Dalam Proses Verifikasi (${filteredDocuments.length})`
-              : `Daftar Arsip Berita Acara Pemusnahan (DSP-02) — Disetujui Semua Verifikator (${filteredDocuments.length})`}
+              ? `Pengajuan Berita Acara Pemusnahan Dalam Proses Verifikasi (${filteredDocuments.length})`
+              : `Daftar Arsip Berita Acara Pemusnahan — Disetujui Semua Verifikator (${filteredDocuments.length})`}
           </h2>
         </div>
 
@@ -742,7 +748,7 @@ export default function BaPemusnahanListPage({ user }) {
           <thead className="bg-[#eef2f7] border-b border-slate-200 text-[11px] uppercase text-slate-600 font-bold tracking-wide">
             <tr>
               <th className="px-4 py-3.5 w-12 text-center">NO</th>
-              <th className="px-5 py-3.5">NOMOR BERITA ACARA (DSP-02)</th>
+              <th className="px-5 py-3.5">NOMOR BERITA ACARA</th>
               <th className="px-5 py-3.5">TIPE FORMULIR</th>
               <th className="px-5 py-3.5">OBJEK &amp; PERANGKAT TI</th>
               <th className="px-5 py-3.5">TANGGAL</th>
@@ -757,7 +763,7 @@ export default function BaPemusnahanListPage({ user }) {
                 <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                   <div className="flex flex-col items-center justify-center gap-2">
                     <RefreshCw className="w-5 h-5 animate-spin text-[#f05a22]" />
-                    <span>Memuat data Berita Acara Pemusnahan (DSP-02)...</span>
+                    <span>Memuat data Berita Acara Pemusnahan</span>
                   </div>
                 </td>
               </tr>
@@ -767,8 +773,8 @@ export default function BaPemusnahanListPage({ user }) {
                   <AlertCircle className="w-6 h-6 mx-auto mb-1 text-slate-300" />
                   <span>
                     {activeTab === 'permohonan'
-                      ? 'Tidak ada pengajuan Berita Acara Pemusnahan (DSP-02) yang sedang dalam proses persetujuan.'
-                      : 'Belum ada arsip Berita Acara Pemusnahan (DSP-02) yang selesai disetujui semua verifikator.'}
+                      ? 'Tidak ada pengajuan Berita Acara Pemusnahan yang sedang dalam proses persetujuan.'
+                      : 'Belum ada arsip Berita Acara Pemusnahan yang selesai disetujui semua verifikator.'}
                   </span>
                 </td>
               </tr>
@@ -776,7 +782,7 @@ export default function BaPemusnahanListPage({ user }) {
               filteredDocuments.map((doc, idx) => {
                 const isPending = doc.status === 'in_review' || doc.status === 'pending';
                 const isApproved = doc.is_fully_approved;
-                const isRejected = doc.status === 'rejected';
+                const isRejected = doc.status === 'rejected' || doc.status === 'ditolak';
                 const isDraft = doc.status === 'draft' || doc.status === 'draf';
 
                 return (
@@ -800,7 +806,7 @@ export default function BaPemusnahanListPage({ user }) {
                         )}
                       </div>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        Ref DSP-01: {doc.ref_number || '-'}
+                        Ref Permohonan: {doc.ref_number || '-'}
                       </div>
                     </td>
 
@@ -813,8 +819,8 @@ export default function BaPemusnahanListPage({ user }) {
                         }`}
                       >
                         {activeTab === 'arsip'
-                          ? 'DSP-02: Arsip Berita Acara'
-                          : 'DSP-02: Pengajuan BA'}
+                          ? 'Arsip Berita Acara'
+                          : 'Pengajuan Berita Acara'}
                       </span>
                     </td>
 
@@ -999,7 +1005,7 @@ export default function BaPemusnahanListPage({ user }) {
                 <FileText className="w-5 h-5 text-sky-400" />
                 <div>
                   <h3 className="font-bold text-sm">
-                    Pratinjau PDF Berita Acara Pemusnahan (DSP-02)
+                    Pratinjau PDF Berita Acara Pemusnahan
                   </h3>
                   <p className="text-[11px] text-slate-300">
                     Format resmi langsung dari template backend SIPAKAI &bull; {previewDocTitle}

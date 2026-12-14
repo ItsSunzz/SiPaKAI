@@ -33,7 +33,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { api } from '../services/api';
-import KaiLogo from '../components/KaiLogo';
+import { syncIsoDateWithRef } from '../utils/referenceDate';
 import Dsp01PullModal, {
   extractInventoryCode,
   pickNonEmptyItems,
@@ -41,7 +41,40 @@ import Dsp01PullModal, {
   mapPulledItemToBaItem,
 } from '../components/Dsp01PullModal';
 import DocumentImportActions from '../components/DocumentImportActions';
-import MasterAssetPickerModal from '../components/MasterAssetPickerModal';
+import MasterAssetPickerModal, {
+  normalizeMasterAsset,
+  getStatusCiBadge,
+} from '../components/MasterAssetPickerModal';
+
+const BULAN_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+const HARI_ID = [
+  'Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu',
+];
+
+function formatTanggalID(dateStr) {
+  if (!dateStr) return '';
+  const parts = String(dateStr).split('-');
+  if (parts.length !== 3) return dateStr;
+  const year = Number(parts[0]);
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  if (Number.isNaN(year) || Number.isNaN(monthIdx) || Number.isNaN(day) || !BULAN_ID[monthIdx]) {
+    return dateStr;
+  }
+  return `${day} ${BULAN_ID[monthIdx]} ${year}`;
+}
+
+function formatHariTanggalID(dateStr) {
+  if (!dateStr) return '';
+  const parts = String(dateStr).split('-');
+  if (parts.length !== 3) return dateStr;
+  const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  if (Number.isNaN(dt.getTime())) return formatTanggalID(dateStr);
+  return `${HARI_ID[dt.getDay()]}, ${formatTanggalID(dateStr)}`;
+}
 
 // Preset metode pemusnahan KAI
 const METODE_OPTIONS = [
@@ -110,18 +143,100 @@ export default function BaPemusnahanFormPage({ user }) {
     business_area: 'B060',
     tanggal_pelaksanaan: new Date().toISOString().split('T')[0],
     waktu_pelaksanaan: '10:00',
-    lokasi: 'Workshop TI Balai Yasa Manggarai',
+    lokasi: '',
     konfirmasi_backup: true,
+    tempat_pengesahan: 'Yogyakarta',
   });
 
-  // Ambil Nomor Referensi / Berita Acara Otomatis dari Backend
+  // Editable KOP Dokumen Resmi PT KAI (FR.SM/TI/011.006/10-2020)
+  const [kopNomor, setKopNomor] = useState('FR.SM/TI/011.006/10-2020');
+  const [kopTanggal, setKopTanggal] = useState('12 Oktober 2020');
+  const [kopVersi, setKopVersi] = useState('002-2020');
+  const [kopHalaman, setKopHalaman] = useState('1 dari 1');
+  const [kopJudul, setKopJudul] = useState('FORMULIR BERITA ACARA PEMUSNAHAN\nASET/PERANGKAT');
+
+  // Master Aset untuk Auto-Suggest & Daftar Lokasi (Site+) murni dari database
+  const [masterAssets, setMasterAssets] = useState([]);
+  const [availableSites, setAvailableSites] = useState([]);
+  const [activeSuggest, setActiveSuggest] = useState(null); // { idx, field }
+
+  useEffect(() => {
+    let active = true;
+    api.getAssets({ per_page: 1000 })
+      .then((res) => {
+        if (!active) return;
+        const rawList = Array.isArray(res) ? res : (res?.data || res?.assets || []);
+        const normalized = rawList.map(normalizeMasterAsset);
+        setMasterAssets(normalized);
+
+        const uniqueSites = Array.from(
+          new Set(
+            normalized
+              .map((a) => (a.lokasi || a.site || '').trim())
+              .filter((s) => s && s !== '-')
+          )
+        ).sort((a, b) => a.localeCompare(b));
+        setAvailableSites(uniqueSites);
+      })
+      .catch((err) => {
+        console.warn('Gagal memuat master aset / daftar lokasi:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (!e.target.closest('[data-suggest-container="true"]')) {
+        setActiveSuggest(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const getFilteredSuggestions = (query) => {
+    const q = (query || '').trim().toLowerCase();
+    if (!q) return masterAssets.slice(0, 8);
+    return masterAssets
+      .filter((a) =>
+        (a.nama || '').toLowerCase().includes(q) ||
+        (a.kode_aset || '').toLowerCase().includes(q) ||
+        (a.nomor_seri || '').toLowerCase().includes(q) ||
+        (a.merk_tipe || '').toLowerCase().includes(q) ||
+        (a.lokasi || '').toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  };
+
+  const handleSelectSuggest = (idx, asset) => {
+    setItems((prev) => {
+      const copy = [...prev];
+      const existing = copy[idx] || {};
+      copy[idx] = {
+        ...existing,
+        nama_aset: asset.nama || existing.nama_aset,
+        jenis_aset: normalizeJenisAset(asset.tipe || asset.tier_1 || existing.jenis_aset),
+        id_aset: asset.kode_aset || asset.nomor_seri || existing.id_aset,
+      };
+      return copy;
+    });
+    setActiveSuggest(null);
+  };
+
+  // Ambil Nomor Referensi / Berita Acara Otomatis dari Backend berdasarkan bulan & tahun tanggal
   const fetchAutoDocumentNumber = async (targetDate = formData.tanggal_pelaksanaan) => {
     try {
       setIsFetchingNumber(true);
       const res = await api.getReferenceNumber('dsp02', targetDate);
       const generated = res?.nomor_referensi || res?.reference_number || res?.number;
       if (generated) {
-        setFormData((prev) => ({ ...prev, number: generated }));
+        setFormData((prev) => ({
+          ...prev,
+          number: generated,
+          tanggal_pelaksanaan: syncIsoDateWithRef(prev.tanggal_pelaksanaan, generated),
+        }));
       }
     } catch (err) {
       console.warn('Gagal mengambil nomor BA otomatis dari backend:', err);
@@ -130,11 +245,12 @@ export default function BaPemusnahanFormPage({ user }) {
     }
   };
 
+  const baYearMonth = (formData.tanggal_pelaksanaan || '').slice(0, 7);
   useEffect(() => {
-    if (!isEditMode) {
-      fetchAutoDocumentNumber();
+    if (!isEditMode && formData.tanggal_pelaksanaan) {
+      fetchAutoDocumentNumber(formData.tanggal_pelaksanaan);
     }
-  }, [isEditMode]);
+  }, [isEditMode, baYearMonth]);
 
   // 2. 4 Verifikator (sesuai backend DocumentSchema & dsp02.blade.php)
   const [verifikator1, setVerifikator1] = useState(''); // Tim Pemusnahan / Administrator
@@ -243,15 +359,20 @@ export default function BaPemusnahanFormPage({ user }) {
           }
 
           setFormData({
-            number: docData.number || docData.nomor,
-            nomor_referensi: d.nomor_referensi || d.nomor_dsp01 || docData.parent_document?.number || docData.ref_number || '0001/01/2026',
-            nomor_referensi: d.nomor_referensi || d.nomor_dsp01 || docData.parent_document?.number || docData.ref_number || '0001/01/2026',
+            number: docData.number || docData.nomor || '',
+            nomor_referensi: d.nomor_referensi || d.nomor_dsp01 || docData.parent_document?.number || docData.ref_number || '',
             business_area: d.business_area || 'B060',
             tanggal_pelaksanaan: d.tanggal_pelaksanaan || docData.created_at?.split('T')[0] || '',
             waktu_pelaksanaan: d.waktu_pelaksanaan || '10:00',
-            lokasi: d.lokasi || 'Workshop Balai Yasa Manggarai',
+            lokasi: d.lokasi || '',
             konfirmasi_backup: d.konfirmasi_backup ?? true,
+            tempat_pengesahan: d.tempat_pengesahan || 'Yogyakarta',
           });
+          if (d.kop_nomor) setKopNomor(d.kop_nomor);
+          if (d.kop_tanggal) setKopTanggal(d.kop_tanggal);
+          if (d.kop_versi) setKopVersi(d.kop_versi);
+          if (d.kop_halaman) setKopHalaman(d.kop_halaman);
+          if (d.kop_judul) setKopJudul(d.kop_judul);
 
           if (d.verifikator_1_id) setVerifikator1(String(d.verifikator_1_id));
           if (d.verifikator_2_id) setVerifikator2(String(d.verifikator_2_id));
@@ -412,7 +533,7 @@ export default function BaPemusnahanFormPage({ user }) {
 
         const validResolved = resolvedList.filter((r) => r && r.parentId);
         if (validResolved.length === 0) {
-          setErrorMessage('Data dokumen sumber DSP-01 tidak ditemukan atau gagal dimuat.');
+          setErrorMessage('Data dokumen sumber Permohonan Pemusnahan tidak ditemukan atau gagal dimuat.');
           return;
         }
 
@@ -444,15 +565,13 @@ export default function BaPemusnahanFormPage({ user }) {
               first.headerData?.business_area ||
               first.parentDoc?.unit_kerja ||
               'B060',
-            lokasi:
-              first.headerData?.lokasi ||
-              'Workshop TI Balai Yasa Manggarai',
+            lokasi: first.headerData?.lokasi || '',
           },
           items: validResolved.flatMap((r) => r.items),
         });
       } catch (err) {
         if (!cancelled) {
-          setErrorMessage(err?.message || 'Gagal menarik data permohonan DSP-01 dari backend.');
+          setErrorMessage(err?.message || 'Gagal menarik data permohonan pemusnahan dari backend.');
         }
       } finally {
         if (!cancelled) {
@@ -509,7 +628,7 @@ export default function BaPemusnahanFormPage({ user }) {
     showToast(
       countMerged > 1
         ? `Berhasil menggabungkan ${countMerged} permohonan disetujui (${parentDoc?.number}) ke dalam 1 Berita Acara!`
-        : `Data aset & referensi berhasil ditarik dari DSP-01 (${parentDoc?.number || pId})`
+        : `Data aset & referensi berhasil ditarik dari Permohonan (${parentDoc?.number || pId})`
     );
   };
 
@@ -538,7 +657,7 @@ export default function BaPemusnahanFormPage({ user }) {
         }))
       );
     }
-    showToast('Data hasil import berhasil dimuat ke dalam form DSP-02.');
+    showToast('Data hasil import berhasil dimuat ke dalam formulir Berita Acara Pemusnahan.');
   };
 
   // Build Payload according to Backend Schema
@@ -565,6 +684,12 @@ export default function BaPemusnahanFormPage({ user }) {
         waktu_pelaksanaan: formData.waktu_pelaksanaan,
         lokasi: formData.lokasi,
         konfirmasi_backup: Boolean(formData.konfirmasi_backup),
+        tempat_pengesahan: formData.tempat_pengesahan || 'Yogyakarta',
+        kop_nomor: kopNomor,
+        kop_tanggal: kopTanggal,
+        kop_versi: kopVersi,
+        kop_halaman: kopHalaman,
+        kop_judul: kopJudul,
         verifikator_1_id: verifikator1 ? Number(verifikator1) : null,
         verifikator_2_id: verifikator2 ? Number(verifikator2) : null,
         verifikator_3_id: verifikator3 ? Number(verifikator3) : null,
@@ -751,7 +876,7 @@ export default function BaPemusnahanFormPage({ user }) {
   }
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-6 pb-28 select-none">
+    <div className="w-full max-w-5xl mx-auto space-y-5 pb-16">
       {/* Toast */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 p-4 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl shadow-lg flex items-center gap-3 animate-in fade-in">
@@ -762,48 +887,27 @@ export default function BaPemusnahanFormPage({ user }) {
 
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-md bg-[#003580]/10 text-[#003580] text-xs font-bold border border-[#003580]/20">
+              Berita Acara
+            </span>
+            <span className="text-xs text-slate-400 font-medium font-mono">
+              FR.SM/TI/011.006/10-2020
+            </span>
+          </div>
+          <h1 className="text-2xl md:text-3xl font-extrabold text-[#0b2046] tracking-tight mt-1">
+            {isEditMode ? 'Edit Berita Acara Pemusnahan Aset' : 'Buat Berita Acara Pemusnahan Aset TI'}
+          </h1>
+        </div>
+
+        <div className="flex items-center self-start md:self-center shrink-0">
           <button
             type="button"
             onClick={() => navigate('/berita-acara-pemusnahan')}
-            className="p-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl transition-colors shadow-2xs"
-            title="Kembali ke Daftar"
+            className="px-4 py-2 border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-md bg-[#003580]/10 text-[#003580] text-xs font-bold border border-[#003580]/20 font-mono">
-                DSP-02
-              </span>
-              <span className="text-xs text-slate-400 font-medium font-mono">
-                FR.SM/TI/011.006/10-2020
-              </span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight mt-1">
-              {isEditMode ? 'Edit Berita Acara Pemusnahan Aset' : 'Buat Berita Acara Pemusnahan Aset TI'}
-            </h1>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <DocumentImportActions
-            type="dsp02"
-            mode="form"
-            parentId={parentId}
-            onPreviewData={handleImportPreviewData}
-            onDraftCreated={(doc) => {
-              const newId = doc?.id || doc?.document?.id;
-              navigate(newId ? `/berita-acara-pemusnahan/${newId}` : '/berita-acara-pemusnahan');
-            }}
-          />
-          <button
-            type="button"
-            onClick={handleOpenImportModal}
-            className="px-4 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-2xs cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-sky-600" />
-            <span>Gabungkan Permohonan DSP-01 (Multi-Select)</span>
+            ← Kembali ke Daftar
           </button>
         </div>
       </div>
@@ -814,8 +918,8 @@ export default function BaPemusnahanFormPage({ user }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded bg-[#003580] text-white text-[10px] font-bold uppercase">
               {parentDocsList.length > 1
-                ? `Gabungan ${parentDocsList.length} Permohonan DSP-01`
-                : 'Terhubung ke Permohonan DSP-01'}
+                ? `Gabungan ${parentDocsList.length} Permohonan Pemusnahan`
+                : 'Terhubung ke Permohonan Pemusnahan'}
             </span>
             {parentDocsList.length > 1 ? (
               parentDocsList.map((pDoc, i) => (
@@ -842,7 +946,7 @@ export default function BaPemusnahanFormPage({ user }) {
             onClick={handleOpenImportModal}
             className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
           >
-            + Tambah / Ganti Permohonan DSP-01
+            + Tambah / Ganti Permohonan Pemusnahan
           </button>
         </div>
       )}
@@ -854,7 +958,7 @@ export default function BaPemusnahanFormPage({ user }) {
             <RotateCcw className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div className="flex-1">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-red-900">
-                Mode Revisi Dokumen (DSP-02 Ditolak)
+                Mode Revisi Dokumen (Berita Acara Ditolak)
               </h3>
               {revisionData?.rejection && (
                 <p className="text-xs text-red-800 mt-1">
@@ -894,480 +998,581 @@ export default function BaPemusnahanFormPage({ user }) {
         </div>
       )}
 
-      {/* SECTION 1: Informasi Dokumen & Pelaksanaan */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs space-y-5">
-        <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-          <div className="w-9 h-9 rounded-xl bg-[#003580]/10 text-[#003580] flex items-center justify-center shrink-0">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">1. Informasi Referensi &amp; Pelaksanaan Eksekusi</h2>
-            <p className="text-xs text-slate-500">Nomor rujukan disposisi permohonan pemusnahan dan data lokasi fisik.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* No. Referensi / Berita Acara */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-slate-700">
-                No. Referensi / Berita Acara <span className="text-rose-500">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => fetchAutoDocumentNumber(formData.tanggal_pelaksanaan)}
-                disabled={isFetchingNumber}
-                className="inline-flex items-center gap-1 text-[11px] text-[#003580] font-bold hover:underline disabled:opacity-50"
+      {/* LEMBAR DOKUMEN RESMI PT KAI — FR.SM/TI/011.006/10-2020 */}
+      <div className="bg-white border border-slate-300 rounded-xl shadow-sm p-6 md:p-10 text-black font-sans">
+        {/* 1. KOP DOKUMEN RESMI PT KAI */}
+        <table className="w-full border-collapse border border-black text-[11px] leading-tight mb-5">
+          <tbody>
+            <tr>
+              {/* Kiri Atas: Logo KAI */}
+              <td
+                rowSpan={2}
+                className="w-[20%] border border-black p-2 text-center align-middle"
               >
-                <RefreshCw className={`w-3 h-3 ${isFetchingNumber ? 'animate-spin' : ''}`} />
-                <span>{isFetchingNumber ? 'Mengambil...' : 'Generate Baru'}</span>
-              </button>
-            </div>
-            <input
-              type="text"
-              placeholder={isFetchingNumber ? 'Mengambil nomor dari backend...' : 'Otomatis dari backend'}
-              value={formData.number}
-              onChange={(e) => setFormData(prev => ({ ...prev, number: e.target.value }))}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            />
-          </div>
+                <img
+                  src="/images/kai_logo.png"
+                  alt="Logo PT KAI"
+                  className="h-9 w-auto mx-auto object-contain"
+                />
+              </td>
 
-          {/* Business Area */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Business Area / Unit Kerja <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              placeholder="Contoh: B060 (Daop 6 Yogyakarta)"
-              value={formData.business_area}
-              onChange={(e) => setFormData(prev => ({ ...prev, business_area: e.target.value }))}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            />
-          </div>
+              {/* Tengah Atas: PT KAI & SISTEM INFORMASI */}
+              <td
+                rowSpan={2}
+                className="w-[45%] border border-black px-3 py-2 text-center align-middle"
+              >
+                <div className="font-bold text-[12px] tracking-wide uppercase text-black">
+                  PT KERETA API INDONESIA (PERSERO)
+                </div>
+                <div className="font-bold text-[11px] tracking-wide uppercase text-black mt-0.5">
+                  SISTEM INFORMASI
+                </div>
+              </td>
 
-          {/* Tanggal Pelaksanaan */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Hari &amp; Tanggal Pelaksanaan <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <Calendar className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="date"
-                value={formData.tanggal_pelaksanaan}
-                onChange={(e) => setFormData(prev => ({ ...prev, tanggal_pelaksanaan: e.target.value }))}
-                className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-              />
-            </div>
-          </div>
+              {/* Kanan Baris 1: Nomor */}
+              <td className="w-[12%] border border-black px-2 py-1 font-normal text-black">
+                Nomor
+              </td>
+              <td className="w-[23%] border border-black px-2 py-1">
+                <input
+                  type="text"
+                  value={kopNomor}
+                  onChange={(e) => setKopNomor(e.target.value)}
+                  className="w-full bg-transparent text-[11px] text-black focus:outline-hidden focus:bg-amber-50/60"
+                />
+              </td>
+            </tr>
+            <tr>
+              {/* Kanan Baris 2: Tanggal */}
+              <td className="border border-black px-2 py-1 font-normal text-black">
+                Tanggal
+              </td>
+              <td className="border border-black px-2 py-1">
+                <input
+                  type="text"
+                  value={kopTanggal}
+                  onChange={(e) => setKopTanggal(e.target.value)}
+                  className="w-full bg-transparent text-[11px] text-black focus:outline-hidden focus:bg-amber-50/60"
+                />
+              </td>
+            </tr>
+            <tr>
+              {/* Kiri Bawah: Badge TERBATAS kotak kuning */}
+              <td
+                rowSpan={2}
+                className="border border-black p-2 text-center align-middle"
+              >
+                <span className="inline-block border-[3px] border-yellow-400 text-yellow-400 font-extrabold text-[12px] tracking-widest px-3 py-0.5 uppercase">
+                  TERBATAS
+                </span>
+              </td>
 
-          {/* Waktu Pelaksanaan */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Waktu / Jam Pelaksanaan <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <Clock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="10:00"
-                value={formData.waktu_pelaksanaan}
-                onChange={(e) => setFormData(prev => ({ ...prev, waktu_pelaksanaan: e.target.value }))}
-                className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-              />
-            </div>
-            <span className="text-[10px] text-slate-400 mt-1 block">Format jam 24 jam (JJ:MM)</span>
-          </div>
+              {/* Tengah Bawah: Judul Formulir */}
+              <td
+                rowSpan={2}
+                className="border border-black px-3 py-1.5 text-center align-middle"
+              >
+                <textarea
+                  rows={2}
+                  value={kopJudul}
+                  onChange={(e) => setKopJudul(e.target.value)}
+                  className="w-full bg-transparent text-center font-bold text-[11.5px] leading-snug uppercase text-black resize-none focus:outline-hidden focus:bg-amber-50/60"
+                />
+              </td>
 
-          {/* Lokasi Fisik */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Lokasi / Workshop Pemusnahan <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              placeholder="Contoh: Workshop TI Balai Yasa Manggarai"
-              value={formData.lokasi}
-              onChange={(e) => setFormData(prev => ({ ...prev, lokasi: e.target.value }))}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            />
-          </div>
-        </div>
-      </div>
+              {/* Kanan Baris 3: Versi */}
+              <td className="border border-black px-2 py-1 font-normal text-black">
+                Versi
+              </td>
+              <td className="border border-black px-2 py-1">
+                <input
+                  type="text"
+                  value={kopVersi}
+                  onChange={(e) => setKopVersi(e.target.value)}
+                  className="w-full bg-transparent text-[11px] text-black focus:outline-hidden focus:bg-amber-50/60"
+                />
+              </td>
+            </tr>
+            <tr>
+              {/* Kanan Baris 4: Halaman */}
+              <td className="border border-black px-2 py-1 font-normal text-black">
+                Halaman
+              </td>
+              <td className="border border-black px-2 py-1">
+                <input
+                  type="text"
+                  value={kopHalaman}
+                  onChange={(e) => setKopHalaman(e.target.value)}
+                  className="w-full bg-transparent text-[11px] text-black focus:outline-hidden focus:bg-amber-50/60"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-      {/* SECTION 2: Klausul Wajib Konfirmasi Backup Data */}
-      <div className="bg-amber-50/70 border border-amber-200/90 rounded-2xl p-5 shadow-2xs">
-        <label className="flex items-start gap-3.5 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={formData.konfirmasi_backup}
-            onChange={(e) => setFormData(prev => ({ ...prev, konfirmasi_backup: e.target.checked }))}
-            className="mt-1 w-4 h-4 text-[#f05a22] border-amber-300 rounded focus:ring-[#f05a22]"
-          />
-          <div className="space-y-1">
-            <span className="text-xs font-bold text-amber-950 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-amber-700" />
-              Klausul Sanitasi &amp; Konfirmasi Backup Data (SOP Resmi KAI)
-            </span>
-            <p className="text-xs text-amber-900/80 leading-relaxed">
-              "Sebelumnya, telah dilakukan backup terhadap Informasi yang termuat pada aset dan lisensi yang terkait telah dipindahkan / dihapuskan."
-            </p>
-          </div>
-        </label>
-      </div>
-
-      {/* SECTION 3: Rincian Aset yang Dimusnahkan */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#f05a22] flex items-center justify-center shrink-0">
-              <HardDrive className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">2. Rincian Objek &amp; Perangkat TI yang Dimusnahkan</h2>
-              <p className="text-xs text-slate-500">Daftar item perangkat keras atau media penyimpanan data yang dieksekusi.</p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setIsMasterAssetModalOpen(true)}
-              className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-[#003580] border border-blue-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
-            >
-              <Database className="w-3.5 h-3.5 text-[#f05a22]" />
-              <span>Pilih dari Master Aset</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleAddItem}
-              className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Aset</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Table of Items */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs whitespace-nowrap min-w-[850px]">
-            <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-bold">
-              <tr>
-                <th className="px-3.5 py-3 w-10 text-center">No</th>
-                <th className="px-3.5 py-3 min-w-[200px]">Nama Aset</th>
-                <th className="px-3.5 py-3 min-w-[150px]">Jenis Aset</th>
-                <th className="px-3.5 py-3 min-w-[130px]">ID / No. Inventaris</th>
-                <th className="px-3.5 py-3 w-24">Jumlah</th>
-                <th className="px-3.5 py-3 w-24">Satuan</th>
-                <th className="px-3.5 py-3 min-w-[180px]">Metode Pemusnahan</th>
-                <th className="px-3.5 py-3 min-w-[180px]">Keterangan Hasil</th>
-                <th className="px-3.5 py-3 w-12 text-center">Aksi</th>
+        {/* 2. KOTAK PARAMETER (No. Ref, Tanggal, Business Area) */}
+        <div className="w-full sm:w-[46%] mb-5">
+          <table className="w-full border-collapse border border-black text-[11.5px]">
+            <tbody>
+              <tr className="border-b border-black">
+                <td className="w-[34%] px-2.5 py-1.5 text-black whitespace-nowrap">
+                  No. Ref
+                </td>
+                <td className="w-[4%] py-1.5 text-center text-black">:</td>
+                <td className="px-2 py-1">
+                  <input
+                    type="text"
+                    value={formData.number}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData((prev) => ({
+                        ...prev,
+                        number: val,
+                        tanggal_pelaksanaan: syncIsoDateWithRef(prev.tanggal_pelaksanaan, val),
+                      }));
+                    }}
+                    placeholder={isFetchingNumber ? 'Memuat No. Ref...' : 'No. Referensi'}
+                    className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-black text-[11.5px] font-mono text-black focus:outline-hidden py-0.5"
+                  />
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {items.map((it, idx) => (
-                <tr key={it.id || idx} className="hover:bg-slate-50/50">
-                  <td className="px-3.5 py-2.5 text-center text-slate-400 font-bold">
-                    {idx + 1}
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <input
-                      type="text"
-                      placeholder="Nama & tipe aset..."
-                      value={it.nama_aset}
-                      onChange={(e) => handleItemChange(idx, 'nama_aset', e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    />
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <select
-                      value={normalizeJenisAset(it.jenis_aset)}
-                      onChange={(e) => handleItemChange(idx, 'jenis_aset', e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    >
-                      {JENIS_ASET_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <input
-                      type="text"
-                      placeholder="Contoh: IT-XXXX"
-                      value={it.id_aset}
-                      onChange={(e) => handleItemChange(idx, 'id_aset', e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    />
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <input
-                      type="number"
-                      min="1"
-                      value={it.jumlah}
-                      onChange={(e) => handleItemChange(idx, 'jumlah', Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    />
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <input
-                      type="text"
-                      value={it.satuan}
-                      onChange={(e) => handleItemChange(idx, 'satuan', e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    />
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <select
-                      value={it.metode_pemusnahan}
-                      onChange={(e) => handleItemChange(idx, 'metode_pemusnahan', e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    >
-                      <option value="Penghancuran fisik">Penghancuran Fisik & Shredder</option>
-                      <option value="Degaussing magnetik">Degaussing Magnetik</option>
-                      <option value="Scrap dismantling">Scrap Dismantling & Cutting</option>
-                      <option value="Pembakaran terkendali">Pembakaran Terkendali</option>
-                    </select>
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <input
-                      type="text"
-                      placeholder="Contoh: Piringan hancur shredder"
-                      value={it.keterangan}
-                      onChange={(e) => handleItemChange(idx, 'keterangan', e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
-                    />
-                  </td>
-                  <td className="px-3.5 py-2.5 text-center">
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveItem(idx)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
-                      title="Hapus baris aset"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              <tr className="border-b border-black">
+                <td className="px-2.5 py-1.5 text-black whitespace-nowrap">
+                  Tanggal
+                </td>
+                <td className="py-1.5 text-center text-black">:</td>
+                <td className="px-2 py-1">
+                  <input
+                    type="date"
+                    value={formData.tanggal_pelaksanaan}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, tanggal_pelaksanaan: e.target.value }))}
+                    className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-black text-[11.5px] text-black focus:outline-hidden py-0.5"
+                  />
+                </td>
+              </tr>
+              <tr>
+                <td className="px-2.5 py-1.5 text-black whitespace-nowrap">
+                  Business Area
+                </td>
+                <td className="py-1.5 text-center text-black">:</td>
+                <td className="px-2 py-1">
+                  <input
+                    type="text"
+                    value={formData.business_area}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, business_area: e.target.value }))}
+                    placeholder="B060"
+                    className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-black text-[11.5px] font-medium text-black focus:outline-hidden py-0.5"
+                  />
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
-      </div>
 
-      {/* SECTION 4: Tim Verifikator & Para Pihak Penandatangan */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs space-y-5">
-        <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-            <UserCheck className="w-5 h-5" />
+        {/* 3. BLOK PELAKSANAAN (Hari & Tanggal, Waktu, Lokasi) */}
+        <div className="pl-2 sm:pl-4 mb-4 space-y-2 text-[12px]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <label className="w-36 text-black shrink-0">Hari &amp; Tanggal</label>
+            <span className="hidden sm:inline text-black">:</span>
+            <div className="flex-1 max-w-md flex items-center gap-2 border-b border-black/70 pb-0.5">
+              <span className="text-[12px] text-black flex-1">
+                {formatHariTanggalID(formData.tanggal_pelaksanaan) || 'Pilih tanggal pelaksanaan'}
+              </span>
+              <input
+                type="date"
+                value={formData.tanggal_pelaksanaan}
+                onChange={(e) => setFormData((prev) => ({ ...prev, tanggal_pelaksanaan: e.target.value }))}
+                title="Ubah Hari & Tanggal Pelaksanaan"
+                className="print:hidden text-[11px] text-slate-600 bg-transparent focus:outline-hidden cursor-pointer"
+              />
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">3. Tim Otorisasi &amp; 4 Verifikator Pengesahan</h2>
-            <p className="text-xs text-slate-500">Para saksi dan pejabat otorisator yang menandatangani Berita Acara secara elektronik (BSrE).</p>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <label className="w-36 text-black shrink-0">Waktu</label>
+            <span className="hidden sm:inline text-black">:</span>
+            <div className="flex-1 max-w-md border-b border-black/70 pb-0.5">
+              <input
+                type="text"
+                value={formData.waktu_pelaksanaan}
+                onChange={(e) => setFormData((prev) => ({ ...prev, waktu_pelaksanaan: e.target.value }))}
+                placeholder="Contoh: 10:00 WIB"
+                className="w-full bg-transparent text-[12px] text-black focus:outline-hidden"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <label className="w-36 text-black shrink-0">Lokasi</label>
+            <span className="hidden sm:inline text-black">:</span>
+            <div className="flex-1 max-w-md border-b border-black/70 pb-0.5">
+              <input
+                type="text"
+                value={formData.lokasi}
+                onChange={(e) => setFormData((prev) => ({ ...prev, lokasi: e.target.value }))}
+                placeholder="Ketik lokasi / unit kerja pelaksanaan..."
+                className="w-full bg-transparent text-[12px] text-black focus:outline-hidden"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* 1. Tim Pemusnahan / Administrator */}
-          <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-[#003580] text-white flex items-center justify-center text-[10px] font-bold">1</span>
-                Administrator / Tim Pemusnahan
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100/70 text-blue-900">
-                Pihak 1
-              </span>
-            </div>
-            <select
-              value={verifikator1}
-              onChange={(e) => setVerifikator1(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            >
-              <option value="">-- Pilih Tim Pemusnahan / Admin --</option>
-              {apiUsers.map(u => (
-                <option key={u.id} value={u.id}>
-                  {u.name || u.nama} ({u.nip || 'NIP -'}) &bull; {typeof u.jabatan === 'object' ? u.jabatan?.nama : (u.jabatan || 'Staf')}
-                </option>
-              ))}
-            </select>
-            {getApproverDetail(verifikator1) && (
-              <div className="text-[11px] text-slate-500 bg-white p-2.5 rounded-lg border border-slate-100 flex items-center gap-2">
-                <div className="w-6 h-6 rounded-full bg-[#003580] text-white flex items-center justify-center font-bold text-[9px]">
-                  {(getApproverDetail(verifikator1).name || 'U').substring(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div className="font-bold text-slate-800">{getApproverDetail(verifikator1).name}</div>
-                  <div className="text-[10px] text-slate-400">{getApproverDetail(verifikator1).unit_kerja || 'Unit Kerja TI'}</div>
-                </div>
-              </div>
-            )}
-          </div>
+        {/* 4. KALIMAT PENGANTAR */}
+        <p className="text-[12px] text-black mb-2.5">
+          Dengan ini telah dilaksanakan pemusnahan aset sebagai berikut:
+        </p>
 
-          {/* 2. Pengelola Aset */}
-          <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-[#003580] text-white flex items-center justify-center text-[10px] font-bold">2</span>
-                Pengelola Aset
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100/70 text-blue-900">
-                Pihak 2
-              </span>
-            </div>
-            <select
-              value={verifikator2}
-              onChange={(e) => setVerifikator2(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            >
-              <option value="">-- Pilih Pengelola Aset --</option>
-              {apiUsers.map(u => (
-                <option key={u.id} value={u.id}>
-                  {u.name || u.nama} ({u.nip || 'NIP -'}) &bull; {typeof u.jabatan === 'object' ? u.jabatan?.nama : (u.jabatan || 'Staf')}
-                </option>
-              ))}
-            </select>
-            {getApproverDetail(verifikator2) && (
-              <div className="text-[11px] text-slate-500 bg-white p-2.5 rounded-lg border border-slate-100 flex items-center gap-2">
-                <div className="w-6 h-6 rounded-full bg-[#003580] text-white flex items-center justify-center font-bold text-[9px]">
-                  {(getApproverDetail(verifikator2).name || 'U').substring(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div className="font-bold text-slate-800">{getApproverDetail(verifikator2).name}</div>
-                  <div className="text-[10px] text-slate-400">{getApproverDetail(verifikator2).unit_kerja || 'Unit Kerja TI'}</div>
-                </div>
-              </div>
-            )}
-          </div>
+        {/* 5. TABEL ASET BERGARIS HITAM FORMAL */}
+        <div className="overflow-x-visible mb-2">
+          <table className="w-full border-collapse border border-black text-[11.5px]">
+            <thead>
+              <tr className="bg-[#d9d9d9] text-black font-bold text-center">
+                <th className="border border-black px-2 py-2 w-10">No</th>
+                <th className="border border-black px-2.5 py-2 min-w-[180px]">Nama Aset</th>
+                <th className="border border-black px-2.5 py-2 w-[18%]">Jenis Aset</th>
+                <th className="border border-black px-2.5 py-2 w-[22%]">ID Aset</th>
+                <th className="border border-black px-2.5 py-2 w-[24%]">Metode Pemusnahan</th>
+                <th className="print:hidden border border-black px-2 py-2 w-10">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((it, idx) => {
+                const isSuggestNama = activeSuggest?.idx === idx && activeSuggest?.field === 'nama_aset';
+                const isSuggestId = activeSuggest?.idx === idx && activeSuggest?.field === 'id_aset';
+                const suggestionsNama = isSuggestNama ? getFilteredSuggestions(it.nama_aset) : [];
+                const suggestionsId = isSuggestId ? getFilteredSuggestions(it.id_aset) : [];
 
-          {/* 3. Atasan Pengguna Aset */}
-          <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-[#003580] text-white flex items-center justify-center text-[10px] font-bold">3</span>
-                Atasan Pengguna Aset
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">
-                Pihak 3
-              </span>
-            </div>
-            <select
-              value={verifikator3}
-              onChange={(e) => setVerifikator3(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            >
-              <option value="">-- Pilih Atasan Pengguna Aset --</option>
-              {apiUsers.map(u => (
-                <option key={u.id} value={u.id}>
-                  {u.name || u.nama} ({u.nip || 'NIP -'}) &bull; {typeof u.jabatan === 'object' ? u.jabatan?.nama : (u.jabatan || 'Staf')}
-                </option>
-              ))}
-            </select>
-            {getApproverDetail(verifikator3) && (
-              <div className="text-[11px] text-slate-500 bg-white p-2.5 rounded-lg border border-slate-100 flex items-center gap-2">
-                <div className="w-6 h-6 rounded-full bg-[#003580] text-white flex items-center justify-center font-bold text-[9px]">
-                  {(getApproverDetail(verifikator3).name || 'U').substring(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div className="font-bold text-slate-800">{getApproverDetail(verifikator3).name}</div>
-                  <div className="text-[10px] text-slate-400">{getApproverDetail(verifikator3).unit_kerja || 'Unit Kerja TI'}</div>
-                </div>
-              </div>
-            )}
-          </div>
+                return (
+                  <tr key={it.id || idx} className="align-top">
+                    <td className="border border-black px-2 py-2 text-center text-black font-medium">
+                      {idx + 1}
+                    </td>
 
-          {/* 4. VP IT Operation / Pimpinan Unit SI Daerah */}
-          <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-[#003580] text-white flex items-center justify-center text-[10px] font-bold">4</span>
-                VP IT Operation / Pimpinan Unit SI Daerah
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
-                Penyetuju Akhir
-              </span>
+                    {/* Nama Aset + Auto-Suggest Master Aset */}
+                    <td className="border border-black px-2 py-1.5 relative" data-suggest-container="true">
+                      <input
+                        type="text"
+                        value={it.nama_aset}
+                        onFocus={() => setActiveSuggest({ idx, field: 'nama_aset' })}
+                        onChange={(e) => {
+                          handleItemChange(idx, 'nama_aset', e.target.value);
+                          setActiveSuggest({ idx, field: 'nama_aset' });
+                        }}
+                        placeholder="Ketik nama aset..."
+                        className="w-full bg-transparent border-b border-dotted border-slate-300 focus:border-black text-[11.5px] text-black focus:outline-hidden py-0.5"
+                      />
+                      {isSuggestNama && suggestionsNama.length > 0 && (
+                        <div className="print:hidden absolute left-0 top-full z-40 mt-1 w-72 max-h-56 overflow-y-auto bg-white border border-slate-300 rounded-lg shadow-xl text-left">
+                          <div className="px-2.5 py-1 bg-slate-100 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+                            Saran Master Aset
+                          </div>
+                          {suggestionsNama.map((asset) => {
+                            const badge = getStatusCiBadge(asset.status_ci);
+                            return (
+                              <button
+                                key={asset.id || asset.kode_aset}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSelectSuggest(idx, asset);
+                                }}
+                                className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 border-b border-slate-100 last:border-b-0 transition-colors"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold text-slate-900 truncate">
+                                    {asset.nama}
+                                  </span>
+                                  {badge && (
+                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${badge.className}`}>
+                                      {badge.label}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-500 truncate">
+                                  {asset.kode_aset || '-'} {asset.lokasi ? `• ${asset.lokasi}` : ''}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+
+                    {/* Jenis Aset */}
+                    <td className="border border-black px-2 py-1.5">
+                      <select
+                        value={normalizeJenisAset(it.jenis_aset)}
+                        onChange={(e) => handleItemChange(idx, 'jenis_aset', e.target.value)}
+                        className="w-full bg-transparent border-b border-dotted border-slate-300 focus:border-black text-[11.5px] text-black focus:outline-hidden py-0.5"
+                      >
+                        {JENIS_ASET_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.value}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+
+                    {/* ID Aset + Auto-Suggest Master Aset */}
+                    <td className="border border-black px-2 py-1.5 relative" data-suggest-container="true">
+                      <input
+                        type="text"
+                        value={it.id_aset}
+                        onFocus={() => setActiveSuggest({ idx, field: 'id_aset' })}
+                        onChange={(e) => {
+                          handleItemChange(idx, 'id_aset', e.target.value);
+                          setActiveSuggest({ idx, field: 'id_aset' });
+                        }}
+                        placeholder="CI ID / No. Inventaris"
+                        className="w-full bg-transparent border-b border-dotted border-slate-300 focus:border-black text-[11.5px] font-mono text-black focus:outline-hidden py-0.5"
+                      />
+                      {isSuggestId && suggestionsId.length > 0 && (
+                        <div className="print:hidden absolute left-0 top-full z-40 mt-1 w-72 max-h-56 overflow-y-auto bg-white border border-slate-300 rounded-lg shadow-xl text-left">
+                          <div className="px-2.5 py-1 bg-slate-100 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+                            Saran Master Aset (CI ID)
+                          </div>
+                          {suggestionsId.map((asset) => {
+                            const badge = getStatusCiBadge(asset.status_ci);
+                            return (
+                              <button
+                                key={asset.id || asset.kode_aset}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSelectSuggest(idx, asset);
+                                }}
+                                className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 border-b border-slate-100 last:border-b-0 transition-colors"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-mono font-bold text-[#003580] truncate">
+                                    {asset.kode_aset || '-'}
+                                  </span>
+                                  {badge && (
+                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${badge.className}`}>
+                                      {badge.label}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-600 truncate">
+                                  {asset.nama} {asset.lokasi ? `• ${asset.lokasi}` : ''}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+
+                    {/* Metode Pemusnahan */}
+                    <td className="border border-black px-2 py-1.5">
+                      <select
+                        value={it.metode_pemusnahan}
+                        onChange={(e) => handleItemChange(idx, 'metode_pemusnahan', e.target.value)}
+                        className="w-full bg-transparent border-b border-dotted border-slate-300 focus:border-black text-[11.5px] text-black focus:outline-hidden py-0.5"
+                      >
+                        <option value="Penghancuran fisik">Penghancuran fisik</option>
+                        <option value="Degaussing magnetik">Degaussing magnetik</option>
+                        <option value="Scrap dismantling">Scrap dismantling</option>
+                        <option value="Pembakaran terkendali">Pembakaran terkendali</option>
+                        {!['Penghancuran fisik', 'Degaussing magnetik', 'Scrap dismantling', 'Pembakaran terkendali'].includes(it.metode_pemusnahan) && it.metode_pemusnahan && (
+                          <option value={it.metode_pemusnahan}>{it.metode_pemusnahan}</option>
+                        )}
+                      </select>
+                    </td>
+
+                    {/* Aksi Hapus Baris */}
+                    <td className="print:hidden border border-black px-1.5 py-1.5 text-center align-middle">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(idx)}
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                        title="Hapus baris"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Tombol Tambah Baris & Pilih Master Aset (print:hidden) */}
+        <div className="print:hidden flex flex-wrap items-center justify-end gap-2 mb-6">
+          <button
+            type="button"
+            onClick={() => setIsMasterAssetModalOpen(true)}
+            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#003580] border border-blue-200 rounded-md text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5 text-[#f05a22]" />
+            <span>Pilih dari Master Aset</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAddItem}
+            className="px-3.5 py-1.5 bg-[#f59e0b] hover:bg-[#d97706] text-white rounded-md text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tambah Baris</span>
+          </button>
+        </div>
+
+        {/* 6. PERNYATAAN BACKUP & PENUTUP (sesuai PDF verbatim) */}
+        <div className="space-y-3 text-[12px] text-black leading-relaxed mb-8">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={formData.konfirmasi_backup}
+              onChange={(e) => setFormData((prev) => ({ ...prev, konfirmasi_backup: e.target.checked }))}
+              className="print:hidden mt-1 w-3.5 h-3.5 text-[#003580] border-slate-400 rounded shrink-0"
+            />
+            <span>
+              Sebelumnya, telah dilakukan <em>backup</em> terhadap Informasi yang termuat pada aset dan lisensi yang terkait telah dipindahkan / dihapuskan.
+            </span>
+          </label>
+          <p>Demikian Berita Acara Pemusnahan Aset ini dibuat.</p>
+        </div>
+
+        {/* 7. TEMPAT & TANGGAL PENGESAHAN (Rata Kanan di Atas Kolom TTD Kanan) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-3 text-[12px] text-black">
+          <div className="hidden md:block" />
+          <div className="text-center">
+            <div className="inline-flex items-center justify-center gap-1">
+              <input
+                type="text"
+                value={formData.tempat_pengesahan}
+                onChange={(e) => setFormData((prev) => ({ ...prev, tempat_pengesahan: e.target.value }))}
+                placeholder="Yogyakarta"
+                className="w-28 text-right bg-transparent border-b border-dotted border-slate-400 focus:border-black text-[12px] text-black focus:outline-hidden"
+              />
+              <span>, {formatTanggalID(formData.tanggal_pelaksanaan) || '........................'}</span>
             </div>
-            <select
-              value={verifikator4}
-              onChange={(e) => setVerifikator4(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#003580]"
-            >
-              <option value="">-- Pilih VP IT Operation / Pimpinan SI --</option>
-              {apiUsers.map(u => (
-                <option key={u.id} value={u.id}>
-                  {u.name || u.nama} ({u.nip || 'NIP -'}) &bull; {typeof u.jabatan === 'object' ? u.jabatan?.nama : (u.jabatan || 'Staf')}
-                </option>
-              ))}
-            </select>
-            {getApproverDetail(verifikator4) && (
-              <div className="text-[11px] text-slate-500 bg-white p-2.5 rounded-lg border border-slate-100 flex items-center gap-2">
-                <div className="w-6 h-6 rounded-full bg-[#003580] text-white flex items-center justify-center font-bold text-[9px]">
-                  {(getApproverDetail(verifikator4).name || 'U').substring(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div className="font-bold text-slate-800">{getApproverDetail(verifikator4).name}</div>
-                  <div className="text-[10px] text-slate-400">{getApproverDetail(verifikator4).unit_kerja || 'Unit Kerja TI'}</div>
-                </div>
-              </div>
-            )}
           </div>
         </div>
-      </div>
 
-      {/* Floating Bottom Action Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-3 shadow-lg">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        {/* 8. BLOK TANDA TANGAN 4 PEJABAT (Grid 2x2 sesuai FR.SM/TI/011.006/10-2020) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-10 text-[12px] text-black mt-2 mb-6">
+          {[
+            {
+              label: 'Administrator',
+              value: verifikator1,
+              onChange: setVerifikator1,
+              placeholder: '-- Pilih Administrator --',
+            },
+            {
+              label: 'Pengelola Aset',
+              value: verifikator2,
+              onChange: setVerifikator2,
+              placeholder: '-- Pilih Pengelola Aset --',
+            },
+            {
+              label: 'Atasan Pengguna Aset',
+              value: verifikator3,
+              onChange: setVerifikator3,
+              placeholder: '-- Pilih Atasan Pengguna Aset --',
+            },
+            {
+              label: 'VP IT Operation/Pimpinan Unit Sistem Informasi Daerah',
+              value: verifikator4,
+              onChange: setVerifikator4,
+              placeholder: '-- Pilih VP IT Operation / Pimpinan Unit SI --',
+            },
+          ].map((sig, idx) => {
+            const approver = getApproverDetail(sig.value);
+            return (
+              <div key={idx} className="flex flex-col items-center text-center">
+                <div className="min-h-[34px] flex items-end justify-center font-normal text-black px-2">
+                  {sig.label}
+                </div>
+
+                {/* Dropdown pemilih pejabat (print:hidden) */}
+                <div className="print:hidden w-full max-w-xs mt-2">
+                  <select
+                    value={sig.value}
+                    onChange={(e) => sig.onChange(e.target.value)}
+                    disabled={isLoadingApprovers}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-md text-[11px] text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-[#003580]"
+                  >
+                    <option value="">{sig.placeholder}</option>
+                    {apiUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name || u.nama} ({u.nip || 'NIP -'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Ruang tanda tangan */}
+                <div className="h-16" />
+
+                {/* Garis & Nama Pejabat */}
+                <div className="font-normal text-black">
+                  ( {approver ? (
+                    <span className="font-semibold underline decoration-dotted underline-offset-4 px-2">
+                      {approver.name || approver.nama}
+                    </span>
+                  ) : (
+                    <span>___________________________</span>
+                  )} )
+                </div>
+                {approver?.nip && (
+                  <div className="text-[11px] text-slate-700 mt-0.5">
+                    NIPP. {approver.nip}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 9. TOMBOL AKSI BAWAH (Konsisten dengan DSP-01 & DSP-03) */}
+        <div className="print:hidden mt-8 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={() => navigate('/berita-acara-pemusnahan')}
-            className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors"
+            className="px-4 py-2 bg-[#e53935] hover:bg-[#c62828] text-white rounded-lg text-xs font-bold transition-colors shadow-2xs cursor-pointer"
           >
             Batal
           </button>
 
-          <div className="flex items-center gap-3">
-            {/* PRATINJAU PDF (seperti modul BAST) */}
-            <button
-              type="button"
-              onClick={handleOpenPreviewPdf}
-              className="px-4 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-2xs"
-            >
-              <Eye className="w-4 h-4 text-sky-600" />
-              <span>Pratinjau PDF</span>
-            </button>
+          <button
+            type="button"
+            onClick={handleOpenPreviewPdf}
+            className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5 text-sky-600" />
+            <span>Pratinjau PDF</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => handleSubmit(false)}
-              disabled={isSubmitting}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
-            >
-              <Save className="w-4 h-4 text-slate-500" />
-              <span>Simpan Draf</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => handleSubmit(false)}
+            disabled={isSubmitting}
+            className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5 text-slate-500" />
+            <span>Simpan Draf</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => handleSubmit(true)}
-              disabled={isSubmitting}
-              className="px-5 py-2.5 bg-[#f05a22] hover:bg-[#d94e1b] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-md shadow-[#f05a22]/20 transform active:scale-95"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Memproses...</span>
-                </>
-              ) : (
-                <>
-                  <FileCheck2 className="w-4 h-4" />
-                  <span>Terbitkan &amp; Ajukan Berita Acara</span>
-                </>
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleSubmit(true)}
+            disabled={isSubmitting}
+            className="px-5 py-2 bg-[#2b8a3e] hover:bg-[#237032] text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Memproses...</span>
+              </>
+            ) : (
+              <>
+                <FileCheck2 className="w-3.5 h-3.5" />
+                <span>{isEditMode ? 'Perbarui Berita Acara' : 'Terbitkan & Ajukan Berita Acara'}</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -1387,7 +1592,7 @@ export default function BaPemusnahanFormPage({ user }) {
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-sky-400" />
                 <div>
-                  <h3 className="font-bold text-sm">Pratinjau PDF Berita Acara Pemusnahan (DSP-02)</h3>
+                  <h3 className="font-bold text-sm">Pratinjau PDF Berita Acara Pemusnahan</h3>
                   <p className="text-[11px] text-slate-300">Format resmi langsung dari template backend SIPAKAI</p>
                 </div>
               </div>

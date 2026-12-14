@@ -31,16 +31,10 @@ const formatJabatanText = (jabatan) => {
   return String(jabatan);
 };
 
-// Cek apakah dokumen sudah selesai disetujui oleh semua verifikator
+// Cek apakah dokumen sudah selesai disetujui oleh backend
 const isFullyApprovedDoc = (doc) => {
   const st = String(doc?.status || '').toLowerCase();
-  if (st !== 'approved' && st !== 'signed' && st !== 'selesai') return false;
-  if (Array.isArray(doc?.verification_steps) && doc.verification_steps.length > 0) {
-    return doc.verification_steps.every(
-      (step) => String(step.status || '').toLowerCase() === 'approved'
-    );
-  }
-  return true;
+  return st === 'approved' || st === 'signed' || st === 'selesai' || st === 'disetujui';
 };
 
 export default function PemusnahanListPage({ user }) {
@@ -65,7 +59,7 @@ export default function PemusnahanListPage({ user }) {
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [unitFilter, setUnitFilter] = useState('all');
+  const [unitFilter, setUnitFilter] = useState('');
   const [actionNotice, setActionNotice] = useState(null);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
@@ -76,10 +70,10 @@ export default function PemusnahanListPage({ user }) {
         'dsp01',
         'Template-DSP01-Permohonan-Pemusnahan-Aset.docx'
       );
-      setActionNotice('Template Permohonan Pemusnahan Aset (DSP-01) (.docx) berhasil diunduh.');
+      setActionNotice('Template Permohonan Pemusnahan Aset(.docx) berhasil diunduh.');
       setTimeout(() => setActionNotice(null), 4000);
     } catch (err) {
-      alert(err?.message || 'Gagal mengunduh template DSP-01 dari backend.');
+      alert(err?.message || 'Gagal mengunduh template dari backend.');
     } finally {
       setIsDownloadingTemplate(false);
     }
@@ -274,7 +268,7 @@ export default function PemusnahanListPage({ user }) {
             status_label: isDocDraft
               ? 'Draf Pengajuan'
               : fullyApproved
-              ? 'Disetujui Semua Verifikator (Diarsipkan)'
+              ? 'Disetujui / Selesai'
               : isDocRejected
               ? 'Ditolak / Perlu Revisi'
               : stepLabel,
@@ -328,8 +322,8 @@ export default function PemusnahanListPage({ user }) {
             (doc.status === 'rejected' || doc.status === 'ditolak'));
 
     const matchUnit =
-      unitFilter === 'all' ||
-      doc.requester_unit?.toLowerCase().includes(unitFilter.toLowerCase());
+      !unitFilter.trim() ||
+      doc.requester_unit?.toLowerCase().includes(unitFilter.trim().toLowerCase());
 
     return matchQuery && matchStatus && matchUnit;
   });
@@ -373,8 +367,8 @@ export default function PemusnahanListPage({ user }) {
         title="Permohonan Pemusnahan Aset"
         description={
           activeTab === 'permohonan'
-            ? 'Daftar Permohonan Pemusnahan (DSP-01) yang masih dalam proses verifikasi / belum disetujui semua verifikator.'
-            : 'Daftar Arsip Permohonan Pemusnahan (DSP-01) yang telah disetujui penuh oleh seluruh verifikator.'
+            ? 'Daftar Permohonan Pemusnahan yang masih dalam proses verifikasi / belum disetujui semua verifikator.'
+            : 'Daftar Arsip Permohonan Pemusnahan yang telah disetujui penuh oleh seluruh verifikator.'
         }
       />
 
@@ -382,7 +376,7 @@ export default function PemusnahanListPage({ user }) {
       <ModuleActionBar
         onDownloadTemplate={handleDownloadTemplate}
         isDownloadingTemplate={isDownloadingTemplate}
-        downloadTitle="Unduh Template Resmi Word (.docx) Permohonan Pemusnahan Aset (DSP-01)"
+        downloadTitle="Unduh Template Resmi Word (.docx) Permohonan Pemusnahan Aset"
         onRefresh={fetchDocs}
         isLoading={isLoading}
         onCreate={() => navigate('/pemusnahan/create')}
@@ -432,7 +426,7 @@ export default function PemusnahanListPage({ user }) {
             </div>
             <div>
               <h4 className="text-xs font-bold text-rose-900">
-                Terdapat {rejectedCount} Dokumen Permohonan Pemusnahan (DSP-01) yang Ditolak &amp; Memerlukan Revisi
+                Terdapat {rejectedCount} Dokumen Permohonan Pemusnahan yang Ditolak &amp; Memerlukan Revisi
               </h4>
               <p className="text-[11px] text-rose-700 mt-0.5">
                 Silakan buka <strong>Formulir Revisi</strong> pada dokumen yang ditolak untuk memperbaiki rincian aset atau referensi sesuai catatan verifikator dan mengajukannya kembali.
@@ -464,7 +458,7 @@ export default function PemusnahanListPage({ user }) {
             </div>
             <div>
               <h4 className="text-xs font-bold text-amber-900">
-                Tersimpan {draftCount} Dokumen Draf Permohonan Pemusnahan (DSP-01)
+                Tersimpan {draftCount} Dokumen Draf Permohonan Pemusnahan
               </h4>
               <p className="text-[11px] text-amber-700 mt-0.5">
                 Dokumen draf belum diajukan ke Verifikator. Anda dapat membuka dan melanjutkan penyuntingan kapan saja.
@@ -495,8 +489,8 @@ export default function PemusnahanListPage({ user }) {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               activeTab === 'permohonan'
-                ? 'Cari No. Permohonan DSP-01, Kode Aset, atau Nama Pemohon...'
-                : 'Cari Arsip Permohonan DSP-01 yang telah disetujui...'
+                ? 'Cari No. Permohonan, Kode Aset, atau Nama Pemohon...'
+                : 'Cari Arsip Permohonan yang telah disetujui...'
             }
             className="w-full h-11 pl-11 pr-4 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15"
           />
@@ -521,28 +515,21 @@ export default function PemusnahanListPage({ user }) {
           </div>
         )}
         <div className="relative">
-          <select
+          <input
+            type="text"
             value={unitFilter}
             onChange={(e) => setUnitFilter(e.target.value)}
-            className="appearance-none h-11 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 cursor-pointer min-w-[190px]"
-          >
-            <option value="all">Semua Wilayah / Unit</option>
-            <option value="Kantor Pusat">Kantor Pusat</option>
-            <option value="DAOP 1">DAOP 1 Jakarta</option>
-            <option value="DAOP 2">DAOP 2 Bandung</option>
-            <option value="DAOP 4">DAOP 4 Semarang</option>
-            <option value="DAOP 6">DAOP 6 Yogyakarta</option>
-            <option value="DAOP 8">DAOP 8 Surabaya</option>
-          </select>
-          <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            placeholder="Filter Wilayah / Unit..."
+            className="h-11 px-4 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder:text-slate-400 outline-none focus:border-[#f05a22] focus:ring-2 focus:ring-[#f05a22]/15 min-w-[190px]"
+          />
         </div>
-        {(searchQuery || statusFilter !== 'all' || unitFilter !== 'all') && (
+        {(searchQuery || statusFilter !== 'all' || unitFilter.trim()) && (
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               setStatusFilter('all');
-              setUnitFilter('all');
+              setUnitFilter('');
             }}
             className="text-xs text-[#f05a22] font-semibold hover:underline cursor-pointer"
           >
@@ -574,7 +561,7 @@ export default function PemusnahanListPage({ user }) {
                 <td colSpan="8" className="px-6 py-12 text-center text-slate-400">
                   <div className="flex items-center justify-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Memuat data permohonan pemusnahan (DSP-01)...</span>
+                    <span>Memuat data permohonan pemusnahan</span>
                   </div>
                 </td>
               </tr>
@@ -631,8 +618,8 @@ export default function PemusnahanListPage({ user }) {
                         }`}
                       >
                         {activeTab === 'arsip'
-                          ? 'DSP-01: Arsip Permohonan'
-                          : 'DSP-01: Permohonan'}
+                          ? 'Arsip Permohonan'
+                          : 'Permohonan'}
                       </span>
                     </td>
                     <td className="px-5 py-3.5">
