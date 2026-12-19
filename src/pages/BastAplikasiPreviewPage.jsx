@@ -390,15 +390,21 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
   const penerimaNippVal = String(
     data.penerima?.nipp || data.penerima?.nipp_identitas || data.penerima_nip || ''
   ).trim();
+  const userNipLower = String(user?.nip || '').trim().toLowerCase();
+  const penyerahNippVal = String(data.penyerah?.nipp || '').trim().toLowerCase();
+  const isPenyerah =
+    Number(doc.requester_id || doc.pemohon_id) === Number(user?.id) ||
+    (penyerahNippVal !== '' && userNipLower !== '' && userNipLower === penyerahNippVal);
   const isRecipient =
     (penerimaNippVal !== '' &&
-      String(user?.nip || '').trim().toLowerCase() === penerimaNippVal.toLowerCase()) ||
+      userNipLower === penerimaNippVal.toLowerCase()) ||
     (doc.penandatangan_id && Number(doc.penandatangan_id) === Number(user?.id));
   const canVerifyScan =
     isRecipient || ['admin', 'super_admin', 'manager', 'asmen', 'vp', 'kdaop'].includes(userRole);
   const canEditOrUpload =
     !isApproved &&
     (Number(doc.requester_id || doc.pemohon_id) === Number(user?.id) || canVerifyScan);
+  const canUploadScan = !isApproved && (isPenyerah || isRecipient);
 
   const handleGenerateWetDoc = async () => {
     setIsGeneratingWet(true);
@@ -966,7 +972,7 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
                       <Download className="w-4 h-4 text-[#0b2046]" />
                       <span>Unduh PDF Siap Cetak</span>
                     </button>
-                    {canEditOrUpload && (
+                    {canUploadScan && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1006,28 +1012,32 @@ export default function BastAplikasiPreviewPage({ user, onDocumentUpdated }) {
                     </p>
                   </div>
                 </div>
-                {canEditOrUpload && (
+                {(canEditOrUpload || canUploadScan) && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleResetToDraft}
-                      disabled={isResettingDraft}
-                      className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Edit Data Form</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadError(null);
-                        setIsUploadModalOpen(true);
-                      }}
-                      className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-                    >
-                      <Upload className="w-4 h-4" />
-                      <span>Upload Ulang Hasil Scan</span>
-                    </button>
+                    {canEditOrUpload && (
+                      <button
+                        type="button"
+                        onClick={handleResetToDraft}
+                        disabled={isResettingDraft}
+                        className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Edit Data Form</span>
+                      </button>
+                    )}
+                    {canUploadScan && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadError(null);
+                          setIsUploadModalOpen(true);
+                        }}
+                        className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4" />
+                        <span>Upload Ulang Hasil Scan</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

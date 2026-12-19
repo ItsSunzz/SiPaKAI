@@ -252,7 +252,6 @@ export default function Sidebar({
             </button>
 
             <div className="mt-2.5 pt-2.5 flex items-center justify-between text-[10.5px] text-slate-400 font-medium border-t border-white/10">
-              <span>v2.4.0-daop</span>
               <span>KAI TI © 2026</span>
             </div>
 

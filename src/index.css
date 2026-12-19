@@ -44,11 +44,16 @@ html.dark .bg-\[\#f4f7fa\] {
   background-color: #162238;
 }
 
-/* Cards, Navbar, Tables, Modals (exclude Sidebar brand pill & formal paper sheets) */
+/* Cards, Navbar, Tables, Modals (exclude Sidebar <aside> & formal paper sheets) */
 html.dark main .bg-white,
 html.dark header.bg-white,
-html.dark .fixed .bg-white {
+html.dark .fixed:not(aside) .bg-white {
   background-color: #111c30;
+}
+
+/* Pertahankan Sidebar (<aside>) 100% tetap seperti tampilan Light Theme (tidak terpengaruh dark mode) */
+html.dark aside .bg-white {
+  background-color: #ffffff;
 }
 
 /* Pertahankan lembar dokumen resmi PT KAI (yang memiliki tabel border-black) tetap putih bersih seperti kertas A4 */
